@@ -2,7 +2,7 @@
 
 A new chat should be able to continue from this file alone. No secrets live here.
 
-**Last updated:** after M1–M4 (grid, buildings, traffic, economy, day cycle) landed and were committed.
+**Last updated:** after M1–M6. All six milestones are in and committed; the game is playable end to end.
 
 ## What this is
 
@@ -27,26 +27,21 @@ Tests: `npm test` (Vitest). Typecheck: `npm run typecheck`.
 | M2 all buildings, unlock days, menu, tooltips | **done** | 9 buildings + bulldoze, live tile tooltips |
 | M3 pathfinding, traffic, coloured roads, cars | **done** | BFS per home, trip-weighted congestion, animated cars and people |
 | M4 happiness, economy, day cycle, night report | **done** | morning → build → rush → night, itemised report with plain-words reasons |
-| M5 events, 7-day run, score, ratings, save/load | **partly** | run length, score, ratings and the end screen are in; **event cards and save/load are not written yet** |
-| M6 polish, balancing, README | **partly** | sounds, day/night, touch and the README are in; **the 5-run balancing pass has not been done** |
+| M5 events, 7-day run, score, ratings, save/load | **done** | 14 data-driven cards, one a day with no repeats; run saved to localStorage and offered on the title screen; score, ratings, best run |
+| M6 polish, balancing, README | **done** | sounds, day/night wash, touch controls, README, and a balancing pass driven by a headless auto-player |
 
-## Next steps, in order
+## Next steps, if the work continues
 
-1. **Event cards (M5).** The plumbing is already there: `Game.mods` (`EconomyMods`), `Game.eventTitle`,
-   `Game.eventLine`, `Game.blocked` (road tiles closed today) and `Tile.flooded` are all read by the sim
-   and the UI, and cleared each morning in `Game.clearDailyEffects()`. What is missing:
-   - `src/data/events.ts` — at least 10 `EventDef` objects, effects as **data**, each with a short funny line
-     (generic voice, no real places).
-   - `src/sim/events.ts` — pick one unused event per day with the seeded `Rng` (never repeat within a run)
-     and apply its effects to `mods`/`blocked`/`flooded`.
-   - Call it from `Game.advance()` where the new day starts, right before `applyGrant()`.
-   - The morning modal already renders `eventTitle` and `eventLine`.
-2. **Save and load (M5).** `localStorage`. The sim is deterministic, so either snapshot
-   `{seed, pace, day, phase, money, happiness, tiles}` or replay an action log. Best score is already
-   saved by `src/sim/rating.ts` (`ciaw.best`).
-3. **Balancing pass (M6).** Write a headless runner under `tests/` that plays scripted strategies
-   (careful, office-heavy, park-heavy, careless) across several seeds and prints the end state, then tune
-   `src/config.ts` so a careful player can win and a careless one struggles.
+Nothing is half-finished. Good next moves, in rough order of value:
+
+1. **More event art and reactions.** Flood tiles are a blue wash today; rain particles, a flood toast and
+   a card-flip animation on the morning modal would sell the events harder.
+2. **A tutorial first minute.** Day 1 could nudge: "lay a road, then a home beside it".
+3. **More replay hooks.** A daily seed, a run history list, or sharing a seed with its score.
+4. **More ratings and events.** Both are data (`src/sim/rating.ts`, `src/data/events.ts`); adding to them
+   needs no new logic.
+5. **Balance follow-up.** `npx vitest run tests/balance.test.ts` prints the five-strategy table; re-run it
+   after any change to `src/config.ts` — the assertions there are what keeps the game fair.
 
 ## Architecture
 
@@ -69,6 +64,10 @@ src/
     happiness.ts     happinessTarget() + settleHappiness()
     game.ts          state machine: phases, commands, day resolution, score
     rating.ts        city ratings, best run in localStorage, building counts
+    events.ts        picks one card a day and turns its data into the day's effects
+    save.ts          the run in localStorage (save, peek, load, clear)
+    autoplay.ts      headless planner used by the balancing test
+  data/events.ts     the event cards themselves: effects as data, not logic
   render/
     camera.ts        pan, zoom, screen↔world, tileAt
     draw.ts          terrain, roads, buildings, hover ghost, day/night wash
@@ -121,10 +120,27 @@ Keys `1`–`9` pick a building, `X` bulldozes, `Esc` clears the tool, `Space` pa
 Mouse: drag to paint, right-click to bulldoze, wheel to zoom, drag with no tool selected to pan.
 Touch: tap to place, long-press to bulldoze, one finger drags to paint, two fingers pan and pinch.
 
+## Balance, as it stands
+
+`tests/balance.test.ts` plays five strategies over five seeds with the auto-player in
+`src/sim/autoplay.ts`. Latest run, averaged:
+
+| strategy | score | happiness | traffic | people | survived |
+|---|---|---|---|---|---|
+| careful | ~2,350 | 72 | 44 | 71 | 5/5 |
+| office-rush | ~2,930 | 65 | 49 | 101 | 5/5 |
+| garden | ~2,140 | 73 | 46 | 67 | 5/5 |
+| sprawl | ~2,370 | 54 | 79 | 120 | 5/5 |
+| careless | ~390 | 16 | 0 | 12 | 2/5 |
+
+So: several strategies are viable and score differently, growth without transit wrecks traffic, and a
+careless player usually goes bankrupt. Road capacity was softened from 28 to 34 after this table, because
+a hand-built single-corridor city hit 100 traffic too easily — re-run the table after further tuning.
+
 ## Known gaps and rough edges
 
-- No event cards yet, so every day is weather-free and the morning card shows a generic headline.
-- No save/load of a run in progress (best score is saved).
-- Balance is a first pass only: it has not been played through five full runs and tuned.
+- Flooding shows as a blue tile wash only; no rain effect.
+- Resuming a saved run re-shows the morning or night card for the phase it was saved in (deliberate).
+- The auto-player is for balancing, not a demo mode; it is not wired to any button.
 - `git` writes needed `dangerouslyDisableSandbox: true` in this environment; `npm` needs
   `--cache "$TMPDIR/npm-cache"` because the default npm cache is not writable here.

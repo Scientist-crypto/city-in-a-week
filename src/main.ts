@@ -431,7 +431,8 @@ function resumeSavedRun(): void {
   game = loaded;
   built = new Map();
   started = true;
-  lastPhase = game.phase;
+  // Leave lastPhase empty so a run saved mid-card shows that card again.
+  lastPhase = '';
   camera.fit();
   hud.setTool('road');
   movers.sync(game);
