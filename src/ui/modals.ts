@@ -42,6 +42,7 @@ export function showStart(
       <input id="seedInput" value="${defaults.seed}" inputmode="numeric" />
     </div>
     <div class="toggle-row">
+      <button class="toggle ${defaults.pace === 'calm' ? 'on' : ''}" data-pace="calm">Calm · 5 min days</button>
       <button class="toggle ${defaults.pace === 'normal' ? 'on' : ''}" data-pace="normal">Normal · 3 min days</button>
       <button class="toggle ${defaults.pace === 'quick' ? 'on' : ''}" data-pace="quick">Quick · 90 sec days</button>
     </div>
@@ -132,6 +133,7 @@ export function showReport(game: Game, onContinue: () => void): void {
   const modal = open(`
     <div class="kicker">Day ${r.day} · Night report${r.eventTitle ? ` · ${r.eventTitle}` : ''}</div>
     <h2>${r.net >= 0 ? 'A day in the black' : 'A day in the red'}</h2>
+    ${r.diary ? `<p class="diary-quote">${r.diary}</p>` : ''}
 
     <h3>Money</h3>
     <div class="ledger">

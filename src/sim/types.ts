@@ -81,4 +81,6 @@ export interface DayReport {
   movedOut: number;
   /** Plain-words explanations, built from the sim's own numbers. */
   notes: string[];
+  /** Two calm sentences about how the day looked from a window. */
+  diary: string;
 }

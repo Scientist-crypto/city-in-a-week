@@ -4,7 +4,8 @@ import { Game } from './sim/game';
 import { tx, ty } from './sim/grid';
 import { Camera } from './render/camera';
 import { Effects } from './render/effects';
-import { Movers } from './render/vehicles';
+import { Citizens } from './render/citizens';
+import { Birds } from './render/ambience';
 import {
   drawBoard,
   drawBuildings,
@@ -24,16 +25,18 @@ const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
 
 const camera = new Camera();
 const effects = new Effects();
-const movers = new Movers();
+const citizens = new Citizens();
+const birds = new Birds();
 const hud = new Hud();
 
-let game = new Game({ seed: Math.floor(Math.random() * 1_000_000), pace: 'normal' });
+let game = new Game({ seed: Math.floor(Math.random() * 1_000_000), pace: 'calm' });
 let built = new Map<number, number>();
 let hover: number | null = null;
 let nightK = 0.1;
 let lastPhase = '';
 let now = performance.now();
 let lastSaveAt = 0;
+let ambienceAt = 0;
 
 // ----------------------------------------------------------------- canvas fit
 
@@ -60,7 +63,7 @@ function startGame(seed: number, pace: Pace): void {
   lastPhase = '';
   camera.fit();
   hud.setTool('road');
-  movers.sync(game);
+  citizens.sync(game);
 }
 
 // -------------------------------------------------------------------- actions
@@ -333,6 +336,7 @@ function phaseWatch(): void {
     showMorning(game, () => game.advance());
   } else if (game.phase === 'night') {
     audio.play('dayEnd');
+    hud.setDiary(game.diary);
     showReport(game, () => game.advance());
   } else if (game.phase === 'over') {
     clearRun();
@@ -347,23 +351,21 @@ function phaseWatch(): void {
   }
 }
 
-/** Night falls over the afternoon and lifts again at dawn. */
+/** How dark it is, read straight off the in-game clock. */
 function targetNight(): number {
-  switch (game.phase) {
-    case 'morning':
-      return 0.12;
-    case 'build':
-      return 0.06 + game.phaseProgress * 0.22;
-    case 'rush':
-      return 0.28 + game.phaseProgress * 0.58;
-    case 'night':
-      return 0.92;
-    default:
-      return 0.6;
-  }
+  if (game.phase === 'night') return 0.94;
+  if (game.phase === 'over') return 0.7;
+  const h = game.hour;
+  if (h <= 9) return 0.42 + ((h - 6.5) / 2.5) * (0.05 - 0.42);
+  if (h <= 15.5) return 0.05;
+  return Math.min(0.95, 0.05 + ((h - 15.5) / 5) * 0.9);
 }
 
+/** Rolling frame cost, so performance can be checked from the console. */
+let frameMs = 16;
+
 function frame(t: number): void {
+  const frameStart = performance.now();
   const dt = Math.min(64, t - now);
   now = t;
   acc += dt;
@@ -380,14 +382,23 @@ function frame(t: number): void {
   }
   camera.update();
   effects.update(dt);
-  movers.sync(game);
-  const busy = game.phase === 'rush' ? 1.6 : game.paused ? 0 : 0.7;
-  movers.update(game, dt, busy);
-  nightK += (targetNight() - nightK) * 0.04;
+  citizens.sync(game);
+  if (!game.paused) citizens.update(game, dt);
+  birds.update(dt, nightK);
+  nightK += (targetNight() - nightK) * 0.035;
   hud.update(game);
+
+  // The soundscape follows the clock and how many people are out.
+  ambienceAt -= dt;
+  if (ambienceAt <= 0) {
+    const activity = Math.min(1, citizens.outside / 26);
+    audio.scene(game.hour, game.paused ? 0 : activity, 420);
+    ambienceAt = 420;
+  }
 
   const state: DrawState = {
     timeMs: t,
+    hour: game.hour,
     nightK,
     hover,
     built,
@@ -411,13 +422,15 @@ function frame(t: number): void {
   drawBoard(ctx);
   drawTerrain(ctx, game, state);
   drawRoads(ctx, game, state);
-  if (game.phase !== 'morning') movers.draw(ctx, nightK);
+  citizens.draw(ctx, game, nightK, t);
   drawBuildings(ctx, game, state);
+  birds.draw(ctx, nightK);
   drawCursor(ctx, game, state);
   effects.draw(ctx);
   ctx.restore();
 
   drawDayNight(ctx, nightK, window.innerWidth, window.innerHeight);
+  frameMs += (performance.now() - frameStart - frameMs) * 0.05;
   requestAnimationFrame(frame);
 }
 
@@ -440,7 +453,7 @@ function resumeSavedRun(): void {
   lastPhase = '';
   camera.fit();
   hud.setTool('road');
-  movers.sync(game);
+  citizens.sync(game);
   hud.toast(`Picked up on day ${game.day}`);
 }
 
@@ -484,6 +497,13 @@ window.setTimeout(() => {
 (window as unknown as { city: unknown }).city = {
   get game() {
     return game;
+  },
+  get citizens() {
+    return citizens;
+  },
+  /** Average work per frame in milliseconds; 16.7 is a full frame at 60 fps. */
+  get frameMs() {
+    return Math.round(frameMs * 100) / 100;
   },
   skipToRush() {
     if (game.phase === 'morning') game.advance();

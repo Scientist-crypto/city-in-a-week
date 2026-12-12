@@ -5,6 +5,7 @@ import { computeMetrics } from './metrics';
 import { computeFinance, placeCost, refundFor, type EconomyMods } from './economy';
 import { happinessTarget, settleHappiness } from './happiness';
 import { applyEvent, pickEvent } from './events';
+import { writeDiary } from './diary';
 import { EVENTS } from '../data/events';
 import { Rng } from './rng';
 
@@ -61,6 +62,8 @@ export class Game {
   metrics: CityMetrics;
   report: DayReport | null = null;
   endReason: EndReason | null = null;
+  /** Last night's two lines from the city diary. */
+  diary = '';
 
   /** Today's event and everything it changes. */
   mods: EconomyMods = {};
@@ -205,6 +208,25 @@ export class Game {
     return this.phase === 'over';
   }
 
+  /**
+   * The in-game wall clock, in hours. The build phase runs from dawn to late
+   * afternoon and rush hour from there to night, so routines, light and sound
+   * can all read one number.
+   */
+  get hour(): number {
+    const c = CONFIG.clock;
+    switch (this.phase) {
+      case 'morning':
+        return c.dawn;
+      case 'build':
+        return c.dawn + (c.buildEnd - c.dawn) * this.phaseProgress;
+      case 'rush':
+        return c.buildEnd + (c.rushEnd - c.buildEnd) * this.phaseProgress;
+      default:
+        return c.rushEnd;
+    }
+  }
+
   /** 0-1 progress through the current timed phase. */
   get phaseProgress(): number {
     if (this.phase === 'build') return this.dayTick / this.buildTicks;
@@ -277,7 +299,19 @@ export class Game {
   refreshMetrics(): void {
     this.metrics = computeMetrics(this.tiles, this.blocked, this.tripsMult);
     this.traffic = this.metrics.traffic;
+    this.employedAt.clear();
+    for (const c of this.metrics.commutes) {
+      this.employedAt.set(c.home, (this.employedAt.get(c.home) ?? 0) + c.workers);
+    }
     this.dirty = false;
+  }
+
+  /** Residents of each home who found work. Homes short of work show it before anyone leaves. */
+  readonly employedAt = new Map<number, number>();
+
+  /** How many people living here have no job to go to. */
+  joblessAt(i: number): number {
+    return Math.max(0, this.tiles[i].occupancy - (this.employedAt.get(i) ?? 0));
   }
 
   // ------------------------------------------------------------- end of day
@@ -301,6 +335,27 @@ export class Game {
     this.refreshMetrics();
 
     const notes = this.buildNotes(m, finance, movedIn, movedOut, target, happinessBefore);
+    this.diary = writeDiary(
+      {
+        day: this.day,
+        population: this.metrics.population,
+        movedIn,
+        movedOut,
+        employed: m.employed,
+        jobless: m.jobless,
+        jobs: m.jobs,
+        traffic: this.metrics.traffic,
+        happiness: this.happiness,
+        happinessBefore,
+        shopCovered: m.shopCovered,
+        parkCovered: m.parkCovered,
+        homeCount: m.homeCount,
+        jammed: m.jammedTiles.length,
+        eventTitle: this.eventTitle,
+        net: finance.net,
+      },
+      this.eventRng,
+    );
 
     this.report = {
       day: this.day,
@@ -322,6 +377,7 @@ export class Game {
       movedIn,
       movedOut,
       notes,
+      diary: this.diary,
     };
 
     this.redDays = this.money < 0 ? this.redDays + 1 : 0;
@@ -345,6 +401,8 @@ export class Game {
     for (const c of m.commutes) {
       employedAtHome.set(c.home, (employedAtHome.get(c.home) ?? 0) + c.workers);
     }
+    const byDay = CONFIG.population.moveInByDay;
+    const arrivals = byDay[this.day] ?? byDay[byDay.length - 1];
 
     let movedIn = 0;
     let movedOut = 0;
@@ -362,10 +420,7 @@ export class Game {
         tile.occupancy -= out;
         movedOut += out;
       } else if (tile.occupancy < max) {
-        const inflow = Math.min(
-          max - tile.occupancy,
-          CONFIG.population.moveInPerDay + this.extraMoveIn,
-        );
+        const inflow = Math.min(max - tile.occupancy, arrivals + this.extraMoveIn);
         tile.occupancy += inflow;
         movedIn += inflow;
       }

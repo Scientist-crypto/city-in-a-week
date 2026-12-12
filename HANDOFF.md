@@ -29,6 +29,8 @@ Tests: `npm test` (Vitest). Typecheck: `npm run typecheck`.
 | M4 happiness, economy, day cycle, night report | **done** | morning → build → rush → night, itemised report with plain-words reasons |
 | M5 events, 7-day run, score, ratings, save/load | **done** | 14 data-driven cards, one a day with no repeats; run saved to localStorage and offered on the title screen; score, ratings, best run |
 | M6 polish, balancing, README | **done** | sounds, day/night wash, touch controls, README, and a balancing pass driven by a headless auto-player |
+| Visual polish pass | **done** | board slab, cased roads, buildings with depth, night lamps and lit windows |
+| Calm, lived-in city | **done** | in-game clock, daily routines, ambience, city diary, Calm pace |
 
 ## Next steps, if the work continues
 
@@ -82,8 +84,12 @@ tests/               pathfinding, traffic, economy + happiness, game/day-cycle/d
 ### How a day runs
 
 `morning` (paused, modal) → `build` (72% of the clock) → `rush` (28%) → `night` (paused, report) → next day.
-Pause works in build and rush. One day is 180 s normally, 90 s in Quick mode; the sim ticks 10×/s
-and rendering is separate, interpolating between ticks.
+Pause works in build and rush. One day is 300 s on Calm (the default), 180 s on Normal, 90 s on Quick;
+the sim ticks 10×/s and rendering is separate, interpolating between ticks.
+
+The phases also map onto an in-game wall clock, `game.hour` (`CONFIG.clock`): the build phase runs
+06:30 → 16:30 and rush hour 16:30 → 21:00. That one number drives the people's routines, the light,
+the soundscape and the clock in the top bar, so they can never drift apart.
 
 ### Key rules
 
@@ -95,7 +101,8 @@ and rendering is separate, interpolating between ticks.
   `CONFIG.traffic.minReliefFactor`.
 - Each night: homes whose residents all have work **grow**; homes with jobless residents **shrink**
   (the user asked for move-outs rather than idle unhappiness).
-- Happiness drifts halfway to its target each night, so one bad day is survivable.
+- Happiness drifts 30% of the way to its target each night, so mood eases rather than swings.
+- Move-ins ramp over the week (`CONFIG.population.moveInByDay`): word gets around slowly at first.
 - Two consecutive days with money below zero, or happiness at 0, ends the run early.
 
 ## Decisions made, and why
@@ -136,6 +143,34 @@ Touch: tap to place, long-press to bulldoze, one finger drags to paint, two fing
 So: several strategies are viable and score differently, growth without transit wrecks traffic, and a
 careless player usually goes bankrupt. Road capacity was softened from 28 to 34 after this table, because
 a hand-built single-corridor city hit 100 traffic too easily — re-run the table after further tuning.
+
+## The people
+
+`src/render/citizens.ts` owns everyone you can see. Each resident belongs to a home, has the job the
+sim gave them, and keeps a timetable of their own: leave home between 07:00 and 08:50, work until
+some time after 16:00, and head back — with a 46% chance of stopping at the nearest shop or park
+first. Short hops are walked, longer ones driven.
+
+Routes come from `src/sim/paths.ts` (`roadRouteBetween`, `nearestReachable`), are cached per
+origin-destination pair, and are turned into a drivable line by offsetting each road centre to the
+right-hand side of travel and rounding the corners with two Chaikin passes. Cars ease up to speed,
+brake into their destination, crawl where the road is over capacity, and keep a gap from the car in
+front (`gapAhead`, a per-tile bucket rebuilt each frame).
+
+None of this feeds back into the simulation, so it cannot change a run's outcome — but it is testable:
+`tests/citizens.test.ts` runs a whole day and checks the census (home / work / errand / travelling)
+moves the way a day should.
+
+`src/render/ambience.ts` holds the rest: one shared breeze for the trees, chimney smoke computed from
+the clock rather than kept as state, and flocks of birds. `audio.ts` keeps a quiet bed under it all —
+air, a low pad, a traffic hum that follows how many people are out, birds in the morning, crickets
+after dark.
+
+## The city diary
+
+`src/sim/diary.ts` writes two calm sentences each night from the day's own numbers (who arrived, who
+left, how the roads held up, how the mood moved), using the run's seeded RNG so a seed replays the
+same. It shows under the night report and as a strip above the build bar.
 
 ## The look
 

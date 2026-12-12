@@ -171,10 +171,13 @@ export const CONFIG = {
   /** 7 days to build a city. */
   days: 7,
   ticksPerSecond: 10,
-  /** Seconds of real time per in-game day, by pace. */
-  dayLength: { normal: 180, quick: 90 },
+  /** Seconds of real time per in-game day, by pace. Calm is the default: the city has time to breathe. */
+  dayLength: { calm: 300, normal: 180, quick: 90 },
   /** Share of the day clock spent in each timed phase (morning and night are paused). */
   phaseShare: { build: 0.72, rush: 0.28 },
+
+  /** The in-game wall clock the day maps onto, in hours. Drives routines, light and sound. */
+  clock: { dawn: 6.5, buildEnd: 16.5, rushEnd: 21 },
 
   money: {
     start: 9000,
@@ -202,8 +205,8 @@ export const CONFIG = {
 
   happiness: {
     start: 60,
-    /** How fast happiness moves toward its target each night (0-1). */
-    settle: 0.5,
+    /** How fast happiness moves toward its target each night (0-1). Low, so mood eases rather than jumps. */
+    settle: 0.3,
     base: 44,
     /** Full employment is worth this much; mass joblessness costs the same. */
     employment: 26,
@@ -223,8 +226,12 @@ export const CONFIG = {
   },
 
   population: {
-    /** Residents who move in per day when a home is served, and out when it is not. */
-    moveInPerDay: 2,
+    /**
+     * Residents who move into a served home each day, indexed by day. Word gets
+     * around slowly at first, so a young city fills gently and a settled one fills fast.
+     */
+    moveInByDay: [0, 1, 1, 2, 3, 3, 4, 4],
+    /** Residents who leave a home whose people cannot reach work. */
     moveOutPerDay: 2,
     /** A home needs a reachable job to grow. */
     joblessShrinks: true,

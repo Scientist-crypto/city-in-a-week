@@ -1,3 +1,4 @@
+import { drawSmoke, sway } from './ambience';
 import { BUILDINGS, CONFIG, type BuildingKind } from '../config';
 import { TILE_COUNT, idx, inBounds, neighbors4, tileDist, tx, ty } from '../sim/grid';
 import type { Game } from '../sim/game';
@@ -36,6 +37,8 @@ const shade = (hex: string, amount: number): string => {
 
 export interface DrawState {
   timeMs: number;
+  /** The in-game wall clock, in hours. */
+  hour: number;
   /** 0 = daylight, 1 = deep night. */
   nightK: number;
   hover: number | null;
@@ -112,7 +115,7 @@ export function drawTerrain(ctx: CanvasRenderingContext2D, game: Game, st: DrawS
       ctx.fillRect(tx(i) * TS, ty(i) * TS, TS, TS);
     }
     if (t.building) continue;
-    if (t.terrain === 'tree') drawTrees(ctx, tx(i) * TS, ty(i) * TS, t.variant);
+    if (t.terrain === 'tree') drawTrees(ctx, tx(i) * TS, ty(i) * TS, t.variant, st.timeMs, i);
     if (t.terrain === 'ruin') drawRuin(ctx, tx(i) * TS, ty(i) * TS, t.variant);
   }
 
@@ -146,7 +149,14 @@ function drawWater(ctx: CanvasRenderingContext2D, x: number, y: number, i: numbe
   ctx.fillRect(x + TS * 0.46, y + TS * 0.66 - wave * 3, TS * 0.3, 2);
 }
 
-function drawTrees(ctx: CanvasRenderingContext2D, x: number, y: number, v: number): void {
+function drawTrees(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  v: number,
+  time: number,
+  i: number,
+): void {
   const spots = [
     [0.32, 0.38, 0.18],
     [0.65, 0.55, 0.21],
@@ -154,17 +164,19 @@ function drawTrees(ctx: CanvasRenderingContext2D, x: number, y: number, v: numbe
   ];
   for (let k = 0; k < spots.length; k++) {
     const [fx, fy, fr] = spots[(k + v) % spots.length];
+    // The same breeze crosses every tree, a beat apart.
+    const lean = sway(time, i * 0.21 + k) * 1.5;
     ctx.fillStyle = 'rgba(24,56,26,0.2)';
     ctx.beginPath();
     ctx.ellipse(x + fx * TS + 2, y + fy * TS + 3.5, fr * TS, fr * TS * 0.7, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = k === 1 ? shade(C.tree, 16) : C.tree;
     ctx.beginPath();
-    ctx.arc(x + fx * TS, y + fy * TS, fr * TS, 0, Math.PI * 2);
+    ctx.arc(x + fx * TS + lean, y + fy * TS, fr * TS, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.14)';
     ctx.beginPath();
-    ctx.arc(x + fx * TS - fr * TS * 0.3, y + fy * TS - fr * TS * 0.35, fr * TS * 0.42, 0, Math.PI * 2);
+    ctx.arc(x + fx * TS + lean - fr * TS * 0.3, y + fy * TS - fr * TS * 0.35, fr * TS * 0.42, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -324,8 +336,36 @@ export function drawBuildings(ctx: CanvasRenderingContext2D, game: Game, st: Dra
     });
     ctx.restore();
 
+    // Chimney smoke, strongest when people are home and the air is cold.
+    const residents = BUILDINGS[kind].residents;
+    if (residents && game.tiles[i].occupancy > 0) {
+      const evening = st.hour > 17 ? Math.min(1, (st.hour - 17) / 2) : st.hour < 9 ? 0.7 : 0.12;
+      drawSmoke(ctx, x + TS * 0.68, y + TS * 0.2, st.timeMs, (i % 11) / 11, evening * scale);
+      // A home whose people cannot find work shows it before anyone packs.
+      const jobless = game.joblessAt(i);
+      if (jobless > 0) drawUnsettled(ctx, x, y, st.timeMs, jobless);
+    }
+
     if (!game.hasRoadAccess(i)) drawWarning(ctx, x, y, st.timeMs);
   }
+}
+
+/** A small, quiet sign that a household is thinking about leaving. */
+function drawUnsettled(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, n: number): void {
+  const k = 0.45 + Math.sin(time / 900) * 0.12;
+  ctx.save();
+  ctx.globalAlpha = Math.min(0.85, k + n * 0.08);
+  // A packing crate by the door.
+  ctx.fillStyle = '#b08a57';
+  roundRect(ctx, x + 7, y + TS - 13, 8, 7, 1.5);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(60,40,20,0.55)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x + 7, y + TS - 9.5);
+  ctx.lineTo(x + 15, y + TS - 9.5);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawWarning(ctx: CanvasRenderingContext2D, x: number, y: number, time: number): void {

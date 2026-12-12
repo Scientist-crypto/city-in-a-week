@@ -16,6 +16,9 @@ export class Hud {
   private cards = new Map<string, HTMLElement>();
   private lastMoney = 0;
   private lastPop = 0;
+  /** Displayed figures chase the real ones, so nothing in the bar ever jumps. */
+  private shown = { money: 0, happy: 0, traffic: 0, pop: 0 };
+  private diaryTimer = 0;
 
   constructor() {
     this.buildMenu();
@@ -120,10 +123,11 @@ export class Hud {
     this.currentDay = game.day;
 
     $('cityName').textContent = game.name;
-    $('seedChip').textContent = `seed ${game.seed} · ${game.pace === 'quick' ? 'quick' : 'normal'}`;
+    $('seedChip').textContent = `seed ${game.seed} · ${game.pace}`;
 
     const money = Math.round(game.money);
-    $('statMoney').textContent = moneyText(money);
+    this.shown.money = approach(this.shown.money, money, 0.16, 1);
+    $('statMoney').textContent = moneyText(Math.round(this.shown.money));
     const upkeepToday = this.estimateUpkeep(game);
     $('statMoneySub').textContent = `upkeep ${moneyText(upkeepToday)}/day`;
     if (money !== this.lastMoney) {
@@ -131,21 +135,25 @@ export class Hud {
       this.lastMoney = money;
     }
 
-    const happy = Math.round(game.happiness);
-    $('statHappy').textContent = String(happy);
-    ($('meterHappy') as HTMLElement).style.width = `${happy}%`;
+    this.shown.happy = approach(this.shown.happy, game.happiness, 0.05, 0.2);
+    $('statHappy').textContent = String(Math.round(this.shown.happy));
+    ($('meterHappy') as HTMLElement).style.width = `${this.shown.happy}%`;
 
-    const traffic = Math.round(game.traffic);
-    $('statTraffic').textContent = String(traffic);
-    ($('meterTraffic') as HTMLElement).style.width = `${traffic}%`;
+    // Congestion eases in and out, so a jam builds on the meter the way it builds on the road.
+    this.shown.traffic = approach(this.shown.traffic, game.traffic, 0.035, 0.2);
+    $('statTraffic').textContent = String(Math.round(this.shown.traffic));
+    ($('meterTraffic') as HTMLElement).style.width = `${this.shown.traffic}%`;
 
     const pop = game.metrics.population;
-    $('statPop').textContent = String(pop);
+    this.shown.pop = approach(this.shown.pop, pop, 0.1, 0.4);
+    $('statPop').textContent = String(Math.round(this.shown.pop));
     $('statPopSub').textContent = `${game.metrics.employed} working · ${game.metrics.jobs} jobs`;
     if (pop !== this.lastPop) {
       this.flash('pop');
       this.lastPop = pop;
     }
+
+    $('clockTime').textContent = clockText(game.hour);
 
     $('dayLabel').textContent = `Day ${game.day} of ${CONFIG.days}`;
     const pill = $('phasePill');
@@ -180,6 +188,15 @@ export class Hud {
     if (!el) return;
     el.classList.add('flash');
     window.setTimeout(() => el.classList.remove('flash'), 260);
+  }
+
+  /** Put the night's diary line on screen for a while. */
+  setDiary(text: string): void {
+    if (!text) return;
+    $('diaryText').textContent = text;
+    $('diary').classList.add('show');
+    window.clearTimeout(this.diaryTimer);
+    this.diaryTimer = window.setTimeout(() => $('diary').classList.remove('show'), 13000);
   }
 
   // ---------------------------------------------------------------- tooltip
@@ -323,6 +340,19 @@ export class Hud {
     layer.append(el);
     window.setTimeout(() => el.remove(), 2600);
   }
+}
+
+/** Move a displayed number toward the real one, snapping when it is close enough. */
+function approach(shown: number, target: number, rate: number, snap: number): number {
+  const next = shown + (target - shown) * rate;
+  return Math.abs(target - next) < snap ? target : next;
+}
+
+/** The in-game wall clock, as people would say it. */
+function clockText(hour: number): string {
+  const h = Math.floor(hour) % 24;
+  const m = Math.floor((hour - Math.floor(hour)) * 60);
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
 function row(k: string, v: string): string {

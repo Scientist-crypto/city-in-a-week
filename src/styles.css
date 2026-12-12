@@ -402,3 +402,56 @@ html, body {
   .build-card canvas { width: 32px; height: 32px; }
   .build-card { width: 74px; padding: 6px; }
 }
+
+/* The in-game wall clock and the nightly diary line. */
+.clock-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-dim, #9fb0c6);
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+#diary {
+  position: fixed;
+  left: 50%;
+  bottom: 150px;
+  transform: translate(-50%, 10px);
+  max-width: min(680px, 86vw);
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: rgba(12, 20, 32, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+  color: #dbe4f0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease, transform 0.6s ease;
+  z-index: 5;
+}
+#diary.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.diary-label {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #7f91a8;
+  margin-bottom: 3px;
+}
+.diary-quote {
+  margin: 0 0 14px;
+  padding-left: 12px;
+  border-left: 2px solid rgba(255, 255, 255, 0.16);
+  color: #c9d5e6;
+  font-style: italic;
+  line-height: 1.6;
+}
