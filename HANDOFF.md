@@ -31,6 +31,7 @@ Tests: `npm test` (Vitest). Typecheck: `npm run typecheck`.
 | M6 polish, balancing, README | **done** | sounds, day/night wash, touch controls, README, and a balancing pass driven by a headless auto-player |
 | Visual polish pass | **done** | board slab, cased roads, buildings with depth, night lamps and lit windows |
 | Calm, lived-in city | **done** | in-game clock, daily routines, ambience, city diary, Calm pace |
+| Hand-drawn art pass | **done** | one palette, painterly ground, distinct silhouettes, lane traffic, restyled HUD |
 
 ## Next steps, if the work continues
 
@@ -174,18 +175,43 @@ same. It shows under the night report and as a strip above the build bar.
 
 ## The look
 
-The map is drawn in `src/render/draw.ts`, in this order: board slab → terrain (three close grass
-tones scattered by tile variant, animated water, sand where land meets water) → roads (a dark casing
-pass, then a surface pass tinted by congestion, then markings, jam glows and night lamps) →
-buildings → cursor → day/night wash and vignette.
+One palette, in `CONFIG.colors`, covers ground, water, streets and every building; nothing in the
+renderer invents a colour of its own. The light comes from the top-left, every solid thing has a
+ground shadow, a dark plate and art lifted a few pixels off it, and each building has a silhouette
+you can name at a glance: a pitched roof and chimney (house), a parapet and water tank (apartment),
+glazing bands and a setback top (office), an awning under a sign board (shop), a path, pond, trees
+and a bench (park), a glass shelter with a pole sign (bus), a stair canopy with a totem (metro), a
+round tank with a pump house (water restoration). Parks have no faces and nothing is a cartoon.
 
-Buildings are drawn by `drawBuilding()`, which the build menu uses too, so the icons always match the
-city. Each one gets a ground shadow, a dark plate underneath and the art lifted three pixels, which
-fakes just enough height to read from above; the tile's `variant` tints it a few degrees so a row of
-houses is not a row of clones. Windows light up at night in proportion to how full a home is.
+`src/render/draw.ts` draws in this order:
 
-The HUD takes its accent colours from `CONFIG.colors`: build cards carry their building's colour as a
-top stripe and as their active glow, set from `hud.ts` as a `--tint` custom property.
+1. **Board** — a slab with a soft shadow, so the map is a physical thing.
+2. **Ground** — painted once into an offscreen canvas and blitted each frame (`class Ground`,
+   rebuilt when `game.version` changes). A field of grass with soft blobs over it — the blobs cross
+   tile edges, which is what stops the ground looking like a quilt of squares — plus tufts, bare
+   patches, the still water, and sand along every shoreline.
+3. **Water and planting** — the moving part: a band of light per tile, glints, foam at the shore,
+   and three species of tree (broadleaf, conifer, scrub) leaning in one shared breeze.
+4. **Roads** — four passes over the road tiles, each a rounded pad plus a bridge to every
+   neighbouring road, so the network merges into one surface with rounded corners and solid
+   junctions: dark casing, pavement, asphalt coloured by load, then markings (dashed centre lines on
+   through-roads, a dot at junctions). Jams breathe; street lamps light every third tile after dusk
+   from one cached glow sprite. `class RoadFeel` eases each tile's load toward the sim's number, so
+   a jam spreads across the colour of the street over a few seconds.
+5. **People** — see "The people".
+6. **Buildings**, then the **cursor**, then the **light of the hour**.
+
+`shade()` and `mix()` take either `#rrggbb` or `rgb(...)`, because shaded colours get shaded again —
+an earlier version only parsed hex and silently painted black plates under half the city.
+
+Performance: a 312-building, 724-person city with 220 people on the move renders in about 4 ms a
+frame, which leaves most of the 16.7 ms budget free. `window.city.frameMs` reports the rolling
+average, and `window.city.step(hours)` advances the world and repaints once, for checking the view
+without waiting for the clock.
+
+The HUD takes its accents from the same palette: build cards carry their building's colour as a
+stripe and a wash behind the icon, panels have a rim light along the top edge like everything on the
+map, and the figures tween toward their values rather than jumping.
 
 ## Known gaps and rough edges
 

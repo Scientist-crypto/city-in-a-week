@@ -81,7 +81,9 @@ function tryPlace(i: number, kind: BuildingKind): void {
   const wx = tx(i) * TS + TS / 2;
   const wy = ty(i) * TS + TS / 2;
   effects.float(wx, wy, `−${moneyText(check.cost)}`, '#ffd166');
-  effects.burst(wx, wy, '#ffffff', kind === 'road' ? 5 : 10, kind === 'road' ? 0.6 : 1);
+  effects.burst(wx, wy, '#e8e2d2', kind === 'road' ? 5 : 11, kind === 'road' ? 0.6 : 1.05);
+  effects.ring(wx, wy, CONFIG.colors[kind], kind === 'road' ? 300 : 440);
+  if (kind !== 'road') effects.kick(1.2);
 }
 
 function tryRemove(i: number): void {
@@ -97,6 +99,7 @@ function tryRemove(i: number): void {
   const wy = ty(i) * TS + TS / 2;
   if (refund !== null) effects.float(wx, wy, `+${moneyText(refund)}`, '#4ade80');
   effects.burst(wx, wy, '#b9c4d6', 10, 1.1);
+  effects.ring(wx, wy, '#ff8a7e', 360);
   effects.kick(kind === 'road' ? 1 : 2.5);
 }
 
@@ -365,6 +368,11 @@ function targetNight(): number {
 let frameMs = 16;
 
 function frame(t: number): void {
+  render(t);
+  requestAnimationFrame(frame);
+}
+
+function render(t: number): void {
   const frameStart = performance.now();
   const dt = Math.min(64, t - now);
   now = t;
@@ -431,7 +439,6 @@ function frame(t: number): void {
 
   drawDayNight(ctx, nightK, window.innerWidth, window.innerHeight);
   frameMs += (performance.now() - frameStart - frameMs) * 0.05;
-  requestAnimationFrame(frame);
 }
 
 // --------------------------------------------------------------------- start
@@ -504,6 +511,22 @@ window.setTimeout(() => {
   /** Average work per frame in milliseconds; 16.7 is a full frame at 60 fps. */
   get frameMs() {
     return Math.round(frameMs * 100) / 100;
+  },
+  /** Advance the world by hand and repaint once: for checking the view without waiting. */
+  step(hours = 0.5) {
+    const until = game.hour + hours;
+    let n = 0;
+    while (game.hour < until && game.isPlaying() && n < 20000) {
+      game.tick();
+      citizens.sync(game);
+      citizens.update(game, 1000 / CONFIG.ticksPerSecond);
+      n++;
+    }
+    render(performance.now());
+    return { hour: game.hour, census: citizens.census() };
+  },
+  redraw() {
+    render(performance.now());
   },
   skipToRush() {
     if (game.phase === 'morning') game.advance();

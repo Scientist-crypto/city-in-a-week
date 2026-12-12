@@ -1,8 +1,18 @@
+/**
+ * Everything you see on the map, drawn with code.
+ *
+ * The style: flat colour with one light source from the top-left, a dark plate
+ * under every solid thing so it reads as standing up, and silhouettes different
+ * enough that you can tell a shop from a house at a glance, even zoomed out.
+ *
+ * Order matters — ground, water, roads, people (drawn by `citizens.ts`),
+ * buildings, cursor, then the light of the hour over the lot.
+ */
+
 import { drawSmoke, sway } from './ambience';
 import { BUILDINGS, CONFIG, type BuildingKind } from '../config';
 import { TILE_COUNT, idx, inBounds, neighbors4, tileDist, tx, ty } from '../sim/grid';
 import type { Game } from '../sim/game';
-import { roadBand } from '../sim/traffic';
 
 const TS = CONFIG.tileSize;
 const C = CONFIG.colors;
@@ -27,12 +37,29 @@ export function roundRect(
   ctx.closePath();
 }
 
-const shade = (hex: string, amount: number): string => {
-  const n = parseInt(hex.slice(1), 16);
-  const r = Math.max(0, Math.min(255, ((n >> 16) & 255) + amount));
-  const g = Math.max(0, Math.min(255, ((n >> 8) & 255) + amount));
-  const b = Math.max(0, Math.min(255, (n & 255) + amount));
-  return `rgb(${r},${g},${b})`;
+/** Read either `#rrggbb` or `rgb(r,g,b)`, since shaded colours get shaded again. */
+function parseColor(color: string): [number, number, number] {
+  if (color[0] === '#') {
+    const n = parseInt(color.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  const parts = color.match(/\d+(\.\d+)?/g);
+  if (!parts || parts.length < 3) return [128, 128, 128];
+  return [Number(parts[0]), Number(parts[1]), Number(parts[2])];
+}
+
+const clamp255 = (n: number): number => Math.max(0, Math.min(255, Math.round(n)));
+
+const shade = (color: string, amount: number): string => {
+  const [r, g, b] = parseColor(color);
+  return `rgb(${clamp255(r + amount)},${clamp255(g + amount)},${clamp255(b + amount)})`;
+};
+
+/** Deterministic noise from a tile index: the same map always looks the same. */
+const rand = (i: number, salt: number): number => {
+  let h = Math.imul(i + 0x9e3779b9, 0x85ebca6b) ^ Math.imul(salt + 1, 0xc2b2ae35);
+  h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
 };
 
 export interface DrawState {
@@ -53,102 +80,185 @@ export interface DrawState {
 export function drawBoard(ctx: CanvasRenderingContext2D): void {
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.55)';
-  ctx.shadowBlur = 42;
-  ctx.shadowOffsetY = 16;
-  ctx.fillStyle = '#6fae52';
-  roundRect(ctx, -6, -6, MAP_W + 12, MAP_H + 12, 18);
+  ctx.shadowBlur = 46;
+  ctx.shadowOffsetY = 18;
+  ctx.fillStyle = C.grassDeep;
+  roundRect(ctx, -7, -7, MAP_W + 14, MAP_H + 14, 20);
   ctx.fill();
   ctx.restore();
 }
 
-/** Ground, water, shoreline, trees and ruins. */
-export function drawTerrain(ctx: CanvasRenderingContext2D, game: Game, st: DrawState): void {
+// --------------------------------------------------------------------- ground
+
+/**
+ * The ground never animates, so it is painted once into an offscreen canvas and
+ * blitted each frame. That is most of the map's pixels for almost none of the
+ * per-frame cost, which is what keeps the whole thing at 60.
+ */
+class Ground {
+  private canvas: HTMLCanvasElement | null = null;
+  private version = -1;
+
+  get(game: Game): HTMLCanvasElement | null {
+    if (this.canvas && this.version === game.version) return this.canvas;
+    if (!this.canvas) {
+      this.canvas = document.createElement('canvas');
+      this.canvas.width = MAP_W;
+      this.canvas.height = MAP_H;
+    }
+    const g = this.canvas.getContext('2d');
+    if (!g) return null;
+    this.version = game.version;
+    g.clearRect(0, 0, MAP_W, MAP_H);
+    paintGround(g, game);
+    return this.canvas;
+  }
+}
+
+const ground = new Ground();
+
+function paintGround(ctx: CanvasRenderingContext2D, game: Game): void {
   const tiles = game.tiles;
 
-  for (let i = 0; i < TILE_COUNT; i++) {
-    const t = tiles[i];
-    const x = tx(i) * TS;
-    const y = ty(i) * TS;
-
-    if (t.terrain === 'water') {
-      drawWater(ctx, x, y, i, st.timeMs);
-      continue;
-    }
-
-    // Three close tones scattered by the tile's own variant: texture without a chessboard.
-    const tone = (t.variant + tx(i) * 3 + ty(i) * 5) % 3;
-    ctx.fillStyle = tone === 0 ? C.grass[0] : tone === 1 ? C.grass[1] : shade(C.grass[0], -6);
-    ctx.fillRect(x, y, TS, TS);
-
-    // A faint patch of lighter grass, so large fields are not flat.
-    if ((t.variant + tx(i)) % 4 === 0) {
-      ctx.fillStyle = 'rgba(255,255,255,0.05)';
-      ctx.beginPath();
-      ctx.ellipse(x + TS * 0.55, y + TS * 0.45, TS * 0.3, TS * 0.22, 0.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    if (t.lowLying) {
-      ctx.fillStyle = 'rgba(70,150,200,0.07)';
-      ctx.fillRect(x, y, TS, TS);
-    }
+  // One field of grass, then soft patches painted over it. Blobs cross tile
+  // edges, which is what stops the ground looking like a quilt of squares.
+  ctx.fillStyle = C.grass[0];
+  ctx.fillRect(0, 0, MAP_W, MAP_H);
+  for (let k = 0; k < 220; k++) {
+    const px = rand(k, 1) * MAP_W;
+    const py = rand(k, 2) * MAP_H;
+    const r = 26 + rand(k, 3) * 58;
+    const pick = rand(k, 4);
+    ctx.fillStyle =
+      pick > 0.62 ? 'rgba(143,201,109,0.5)' : pick > 0.3 ? 'rgba(103,170,75,0.45)' : 'rgba(78,140,58,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(px, py, r, r * (0.6 + rand(k, 5) * 0.5), rand(k, 6) * 3, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  // Sand where land meets water, drawn on the land side.
-  ctx.fillStyle = 'rgba(240,226,170,0.85)';
+  // Water sits in the cached layer too: deep in the middle, shallow by the shore.
+  for (let i = 0; i < TILE_COUNT; i++) {
+    if (tiles[i].terrain !== 'water') continue;
+    const x = tx(i) * TS;
+    const y = ty(i) * TS;
+    const shallow = neighbors4(i).some((n) => tiles[n].terrain !== 'water');
+    ctx.fillStyle = shallow ? C.water[0] : C.waterDeep;
+    ctx.fillRect(x, y, TS, TS);
+  }
+  for (let i = 0; i < TILE_COUNT; i++) {
+    if (tiles[i].terrain !== 'water') continue;
+    const x = tx(i) * TS;
+    const y = ty(i) * TS;
+    ctx.fillStyle = 'rgba(47,159,212,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(x + TS * rand(i, 7), y + TS * rand(i, 8), TS * 0.9, TS * 0.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Tufts of darker grass, and the odd bare patch.
   for (let i = 0; i < TILE_COUNT; i++) {
     if (tiles[i].terrain === 'water') continue;
     const x = tx(i) * TS;
     const y = ty(i) * TS;
-    const w = 5;
-    if (isWater(game, tx(i), ty(i) - 1)) ctx.fillRect(x, y, TS, w);
-    if (isWater(game, tx(i), ty(i) + 1)) ctx.fillRect(x, y + TS - w, TS, w);
-    if (isWater(game, tx(i) - 1, ty(i))) ctx.fillRect(x, y, w, TS);
-    if (isWater(game, tx(i) + 1, ty(i))) ctx.fillRect(x + TS - w, y, w, TS);
+    if (rand(i, 9) > 0.55) {
+      ctx.fillStyle = 'rgba(40,86,34,0.14)';
+      for (let k = 0; k < 3; k++) {
+        ctx.fillRect(x + TS * rand(i, 10 + k), y + TS * rand(i, 20 + k), 2.6, 1.6);
+      }
+    }
+    if (rand(i, 30) > 0.93) {
+      ctx.fillStyle = 'rgba(196,174,124,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(x + TS * 0.5, y + TS * 0.5, TS * 0.26, TS * 0.19, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
+  // Shoreline: wet sand on the land side of every water edge.
+  for (let i = 0; i < TILE_COUNT; i++) {
+    if (tiles[i].terrain === 'water') continue;
+    const x = tx(i) * TS;
+    const y = ty(i) * TS;
+    for (const n of neighbors4(i)) {
+      if (tiles[n].terrain !== 'water') continue;
+      ctx.fillStyle = C.sand;
+      const dx = tx(n) - tx(i);
+      const dy = ty(n) - ty(i);
+      if (dx === 1) ctx.fillRect(x + TS - 5, y, 5, TS);
+      else if (dx === -1) ctx.fillRect(x, y, 5, TS);
+      else if (dy === 1) ctx.fillRect(x, y + TS - 5, TS, 5);
+      else ctx.fillRect(x, y, TS, 5);
+    }
+  }
+
+  // A soft vignette on the grass, so the board has a middle.
+  const g = ctx.createRadialGradient(MAP_W / 2, MAP_H / 2, MAP_W * 0.2, MAP_W / 2, MAP_H / 2, MAP_W * 0.72);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, 'rgba(18,48,20,0.18)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, MAP_W, MAP_H);
+}
+
+/** Ground, water, trees and ruins. */
+export function drawTerrain(ctx: CanvasRenderingContext2D, game: Game, st: DrawState): void {
+  const base = ground.get(game);
+  if (base) ctx.drawImage(base, 0, 0);
+
+  const tiles = game.tiles;
   for (let i = 0; i < TILE_COUNT; i++) {
     const t = tiles[i];
+    const x = tx(i) * TS;
+    const y = ty(i) * TS;
+    if (t.terrain === 'water') drawWater(ctx, x, y, i, st.timeMs, tiles);
+    else if (t.building === null && t.terrain === 'tree') drawTrees(ctx, x, y, t.variant, st.timeMs, i);
+    else if (t.building === null && t.terrain === 'ruin') drawRuin(ctx, x, y, t.variant);
     if (t.flooded) {
-      const shimmer = 0.34 + Math.sin(st.timeMs / 500 + i) * 0.06;
-      ctx.fillStyle = `rgba(56,132,206,${shimmer})`;
-      ctx.fillRect(tx(i) * TS, ty(i) * TS, TS, TS);
+      ctx.fillStyle = `rgba(60,150,215,${0.3 + Math.sin(st.timeMs / 700 + i) * 0.06})`;
+      ctx.fillRect(x, y, TS, TS);
     }
-    if (t.building) continue;
-    if (t.terrain === 'tree') drawTrees(ctx, tx(i) * TS, ty(i) * TS, t.variant, st.timeMs, i);
-    if (t.terrain === 'ruin') drawRuin(ctx, tx(i) * TS, ty(i) * TS, t.variant);
   }
-
-  // Grid, barely there: enough to count tiles by, not enough to notice.
-  ctx.strokeStyle = C.gridLine;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = 1; x < CONFIG.grid.w; x++) {
-    ctx.moveTo(x * TS, 0);
-    ctx.lineTo(x * TS, MAP_H);
-  }
-  for (let y = 1; y < CONFIG.grid.h; y++) {
-    ctx.moveTo(0, y * TS);
-    ctx.lineTo(MAP_W, y * TS);
-  }
-  ctx.stroke();
 }
 
-const isWater = (game: Game, x: number, y: number): boolean =>
-  inBounds(x, y) && game.tiles[idx(x, y)].terrain === 'water';
+/** Moving water: two bands of light sliding across, and foam where it meets land. */
+function drawWater(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  i: number,
+  time: number,
+  tiles: Game['tiles'],
+): void {
+  // The still water is in the cached ground layer; only the moving light is
+  // drawn here, which keeps 576 tiles a frame affordable.
+  // A band of light sliding down the tile, kept inside its own edges.
+  const phase = ((time / 3400 + i * 0.37) % 1 + 1) % 1;
+  const by = y + 3 + phase * (TS - 9);
+  ctx.fillStyle = 'rgba(255,255,255,0.1)';
+  ctx.fillRect(x + 5, by, TS - 10, 2.2);
 
-function drawWater(ctx: CanvasRenderingContext2D, x: number, y: number, i: number, time: number): void {
-  const wave = Math.sin(time / 1100 + (tx(i) * 0.7 + ty(i) * 0.5)) * 0.5 + 0.5;
-  ctx.fillStyle = C.water[1];
-  ctx.fillRect(x, y, TS, TS);
-  ctx.fillStyle = `rgba(120,215,245,${0.1 + wave * 0.16})`;
-  ctx.fillRect(x, y, TS, TS);
-  // Two slow glints, offset per tile, so the lake moves without flickering.
-  ctx.fillStyle = `rgba(255,255,255,${0.1 + wave * 0.2})`;
-  ctx.fillRect(x + 7, y + TS * 0.32 + wave * 3, TS * 0.42, 2);
-  ctx.fillRect(x + TS * 0.46, y + TS * 0.66 - wave * 3, TS * 0.3, 2);
+  // Glints that wink rather than slide.
+  for (let k = 0; k < 2; k++) {
+    const a = 0.09 + Math.sin(time / 800 + i * 2.3 + k * 2) * 0.09;
+    if (a <= 0.02) continue;
+    ctx.fillStyle = `rgba(255,255,255,${a})`;
+    ctx.fillRect(x + TS * (0.2 + 0.45 * rand(i, k)), y + TS * (0.25 + 0.5 * rand(i, k + 5)), 5, 1.6);
+  }
+
+  // Foam against the shore.
+  for (const n of neighbors4(i)) {
+    if (tiles[n].terrain === 'water') continue;
+    const dx = tx(n) - tx(i);
+    const dy = ty(n) - ty(i);
+    const wob = Math.sin(time / 900 + i) * 0.6;
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    if (dx === 1) ctx.fillRect(x + TS - 3 + wob, y, 3, TS);
+    else if (dx === -1) ctx.fillRect(x - wob, y, 3, TS);
+    else if (dy === 1) ctx.fillRect(x, y + TS - 3 + wob, TS, 3);
+    else ctx.fillRect(x, y - wob, TS, 3);
+  }
 }
 
+/** Three kinds of tree, leaning together in the same breeze. */
 function drawTrees(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -158,156 +268,277 @@ function drawTrees(
   i: number,
 ): void {
   const spots = [
-    [0.32, 0.38, 0.18],
-    [0.65, 0.55, 0.21],
-    [0.44, 0.7, 0.15],
+    [0.3, 0.36, 1],
+    [0.66, 0.54, 0.86],
+    [0.42, 0.74, 0.7],
   ];
   for (let k = 0; k < spots.length; k++) {
-    const [fx, fy, fr] = spots[(k + v) % spots.length];
-    // The same breeze crosses every tree, a beat apart.
-    const lean = sway(time, i * 0.21 + k) * 1.5;
-    ctx.fillStyle = 'rgba(24,56,26,0.2)';
+    const [fx, fy, scale] = spots[(k + v) % spots.length];
+    const species = Math.floor(rand(i, k) * 3);
+    const px = x + fx * TS;
+    const py = y + fy * TS;
+    const lean = sway(time, i * 0.21 + k) * 1.6;
+    const r = 7 * scale;
+
+    ctx.fillStyle = 'rgba(24,56,26,0.22)';
     ctx.beginPath();
-    ctx.ellipse(x + fx * TS + 2, y + fy * TS + 3.5, fr * TS, fr * TS * 0.7, 0, 0, Math.PI * 2);
+    ctx.ellipse(px + 2.5, py + 3.5, r * 1.05, r * 0.5, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = k === 1 ? shade(C.tree, 16) : C.tree;
-    ctx.beginPath();
-    ctx.arc(x + fx * TS + lean, y + fy * TS, fr * TS, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.14)';
-    ctx.beginPath();
-    ctx.arc(x + fx * TS + lean - fr * TS * 0.3, y + fy * TS - fr * TS * 0.35, fr * TS * 0.42, 0, Math.PI * 2);
-    ctx.fill();
+
+    ctx.fillStyle = C.trunk;
+    ctx.fillRect(px - 1.1, py - 1, 2.2, 5);
+
+    if (species === 0) {
+      // Broadleaf: three overlapping lobes.
+      ctx.fillStyle = C.tree;
+      for (const [ox, oy, orr] of [[-r * 0.45, 0, r * 0.72], [r * 0.45, 0, r * 0.66], [0, -r * 0.5, r * 0.78]]) {
+        ctx.beginPath();
+        ctx.arc(px + ox + lean, py - 2 + oy, orr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = C.treeLight;
+      ctx.beginPath();
+      ctx.arc(px - r * 0.35 + lean, py - r * 0.55, r * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (species === 1) {
+      // Conifer: two stacked triangles.
+      ctx.fillStyle = C.conifer;
+      for (const [top, half, base] of [[-r * 1.9, r * 0.8, -r * 0.3], [-r * 1.1, r, r * 0.6]]) {
+        ctx.beginPath();
+        ctx.moveTo(px + lean, py + top);
+        ctx.lineTo(px + half, py + base);
+        ctx.lineTo(px - half, py + base);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.beginPath();
+      ctx.moveTo(px + lean, py - r * 1.9);
+      ctx.lineTo(px - r * 0.2, py + r * 0.6);
+      ctx.lineTo(px - r * 0.8, py + r * 0.6);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // Scrub: a low bushy clump.
+      ctx.fillStyle = C.treeDark;
+      ctx.beginPath();
+      ctx.ellipse(px + lean * 0.6, py - 1, r * 0.95, r * 0.7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = C.tree;
+      ctx.beginPath();
+      ctx.ellipse(px - r * 0.2 + lean * 0.6, py - 2.4, r * 0.6, r * 0.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 
 function drawRuin(ctx: CanvasRenderingContext2D, x: number, y: number, v: number): void {
-  ctx.fillStyle = 'rgba(22,34,22,0.18)';
-  roundRect(ctx, x + 9, y + 13, TS - 18, TS - 20, 3);
+  ctx.fillStyle = 'rgba(22,34,22,0.2)';
+  roundRect(ctx, x + 9, y + 14, TS - 18, TS - 20, 3);
   ctx.fill();
   ctx.fillStyle = C.ruin;
-  roundRect(ctx, x + 8, y + 10, TS - 18, TS - 20, 3);
+  roundRect(ctx, x + 8, y + 11, TS - 18, TS - 21, 2);
   ctx.fill();
+  // A broken top edge, and a doorway.
+  ctx.fillStyle = shade(C.ruin, -34);
+  const notches = [0.1, 0.42, 0.72];
+  for (let k = 0; k < notches.length; k++) {
+    if ((k + v) % 2 === 0) continue;
+    ctx.fillRect(x + 8 + notches[k] * (TS - 18), y + 11, 6, 5);
+  }
+  ctx.fillRect(x + 14, y + TS - 16, 6, 6);
   ctx.fillStyle = 'rgba(255,255,255,0.14)';
-  roundRect(ctx, x + 8, y + 10, TS - 18, 5, 2);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  ctx.fillRect(x + 12, y + 16 + (v % 2) * 4, TS - 26, 3);
-  ctx.fillRect(x + 14, y + 25, TS - 32, 3);
+  ctx.fillRect(x + 8, y + 11, TS - 18, 2);
 }
 
-/** The road network: casing, surface, markings, jams and night lamps. */
-export function drawRoads(ctx: CanvasRenderingContext2D, game: Game, st: DrawState): void {
-  const m = game.metrics;
-  const roads: number[] = [];
-  for (let i = 0; i < TILE_COUNT; i++) if (game.tiles[i].building === 'road') roads.push(i);
-  if (roads.length === 0) return;
+// ---------------------------------------------------------------------- roads
 
-  // Pass 1: a dark casing under the whole network, so junctions merge cleanly.
-  ctx.fillStyle = '#39404d';
-  for (const i of roads) paintRoadTile(ctx, game, i, 3);
+/**
+ * Congestion the player can watch arrive. The sim's numbers jump the moment a
+ * road is laid; these chase them, so a jam spreads across the colour of the
+ * street over a few seconds rather than appearing complete.
+ */
+class RoadFeel {
+  private util = new Float64Array(TILE_COUNT);
+  private last = 0;
 
-  // Pass 2: the surface, tinted by how busy the tile is.
-  for (const i of roads) {
-    const band = roadBand(m.util[i] ?? 0);
-    const closed = game.blocked.has(i);
-    ctx.fillStyle = closed ? '#8a7340' : band === 'jam' ? C.roadJam : band === 'busy' ? C.roadWarn : C.road;
-    paintRoadTile(ctx, game, i, 6);
-  }
-
-  // Pass 3: markings. Dashes along through-roads, a plain square at junctions.
-  for (const i of roads) {
-    const links = neighbors4(i).filter((n) => game.tiles[n].building === 'road');
-    const x = tx(i) * TS;
-    const y = ty(i) * TS;
-    ctx.fillStyle = 'rgba(255,255,255,0.34)';
-    if (links.length === 2) {
-      const horizontal = links.every((n) => ty(n) === ty(i));
-      const vertical = links.every((n) => tx(n) === tx(i));
-      if (horizontal) {
-        for (let d = 6; d < TS - 6; d += 11) ctx.fillRect(x + d, y + TS / 2 - 1, 6, 2);
-      } else if (vertical) {
-        for (let d = 6; d < TS - 6; d += 11) ctx.fillRect(x + TS / 2 - 1, y + d, 2, 6);
-      }
-    } else if (links.length >= 3) {
-      ctx.fillStyle = 'rgba(255,255,255,0.16)';
-      ctx.beginPath();
-      ctx.arc(x + TS / 2, y + TS / 2, 5, 0, Math.PI * 2);
-      ctx.fill();
+  update(game: Game, timeMs: number): Float64Array {
+    const dt = Math.min(0.1, (timeMs - this.last) / 1000);
+    this.last = timeMs;
+    const k = 1 - Math.exp(-dt * 0.8);
+    const live = game.metrics.util;
+    for (let i = 0; i < TILE_COUNT; i++) {
+      this.util[i] += ((live[i] ?? 0) - this.util[i]) * k;
     }
-  }
-
-  // Jams glow and breathe, so a bad corner catches the eye from across the map.
-  const pulse = 0.4 + Math.sin(st.timeMs / 240) * 0.25;
-  for (const i of m.jammedTiles) {
-    const x = tx(i) * TS;
-    const y = ty(i) * TS;
-    ctx.save();
-    ctx.globalAlpha = pulse;
-    ctx.strokeStyle = '#ff7a6c';
-    ctx.lineWidth = 3;
-    ctx.shadowColor = 'rgba(255,90,70,0.9)';
-    ctx.shadowBlur = 14;
-    roundRect(ctx, x + 4, y + 4, TS - 8, TS - 8, 8);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Closed for works.
-  for (const i of game.blocked) {
-    const x = tx(i) * TS;
-    const y = ty(i) * TS;
-    ctx.strokeStyle = '#2b2416';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(x + 13, y + 13);
-    ctx.lineTo(x + TS - 13, y + TS - 13);
-    ctx.moveTo(x + TS - 13, y + 13);
-    ctx.lineTo(x + 13, y + TS - 13);
-    ctx.stroke();
-  }
-
-  // Street lamps, every other tile, once the light goes.
-  if (st.nightK > 0.25) {
-    const glow = (st.nightK - 0.25) / 0.75;
-    for (const i of roads) {
-      if ((tx(i) + ty(i)) % 2 !== 0) continue;
-      const cx = tx(i) * TS + TS - 7;
-      const cy = ty(i) * TS + 7;
-      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, 15);
-      g.addColorStop(0, `rgba(255,224,150,${0.5 * glow})`);
-      g.addColorStop(1, 'rgba(255,224,150,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(cx - 15, cy - 15, 30, 30);
-      ctx.fillStyle = `rgba(255,238,190,${0.85 * glow})`;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 1.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    return this.util;
   }
 }
 
-/** One road tile plus stubs toward its road neighbours, at the given inset. */
-function paintRoadTile(ctx: CanvasRenderingContext2D, game: Game, i: number, inset: number): void {
+const roadFeel = new RoadFeel();
+
+const isRoadTile = (game: Game, i: number): boolean => game.tiles[i].building === 'road';
+
+/** True for each of the four neighbours that is also road. */
+function roadLinks(game: Game, i: number): [boolean, boolean, boolean, boolean] {
+  const x = tx(i);
+  const y = ty(i);
+  return [
+    inBounds(x, y - 1) && isRoadTile(game, idx(x, y - 1)),
+    inBounds(x + 1, y) && isRoadTile(game, idx(x + 1, y)),
+    inBounds(x, y + 1) && isRoadTile(game, idx(x, y + 1)),
+    inBounds(x - 1, y) && isRoadTile(game, idx(x - 1, y)),
+  ];
+}
+
+/**
+ * A tile's worth of road surface: a rounded pad plus a bridge to each
+ * neighbouring road. Overlapping pads merge into one smooth network with
+ * rounded outside corners and solid junctions.
+ */
+function paintRoadTile(ctx: CanvasRenderingContext2D, game: Game, i: number, inset: number, radius: number): void {
   const x = tx(i) * TS;
   const y = ty(i) * TS;
-  const size = TS - inset * 2;
-  roundRect(ctx, x + inset, y + inset, size, size, Math.max(3, 8 - inset));
+  const [up, right, down, left] = roadLinks(game, i);
+  const w = TS - inset * 2;
+  roundRect(ctx, x + inset, y + inset, w, w, radius);
   ctx.fill();
-  for (const n of neighbors4(i)) {
-    if (game.tiles[n].building !== 'road') continue;
-    const dx = tx(n) - tx(i);
-    const dy = ty(n) - ty(i);
-    ctx.fillRect(
-      x + (dx === 0 ? inset : dx > 0 ? TS - inset : 0),
-      y + (dy === 0 ? inset : dy > 0 ? TS - inset : 0),
-      dx === 0 ? size : inset,
-      dy === 0 ? size : inset,
-    );
+  if (up) ctx.fillRect(x + inset, y - 1, w, inset + 2);
+  if (down) ctx.fillRect(x + inset, y + TS - inset - 1, w, inset + 2);
+  if (left) ctx.fillRect(x - 1, y + inset, inset + 2, w);
+  if (right) ctx.fillRect(x + TS - inset - 1, y + inset, inset + 2, w);
+}
+
+/** Casing, pavement, asphalt, markings, jams and street lamps. */
+export function drawRoads(ctx: CanvasRenderingContext2D, game: Game, st: DrawState): void {
+  const util = roadFeel.update(game, st.timeMs);
+  const roads: number[] = [];
+  for (let i = 0; i < TILE_COUNT; i++) if (isRoadTile(game, i)) roads.push(i);
+  if (roads.length === 0) return;
+
+  // 1. A dark casing under everything, so the network has an edge.
+  ctx.fillStyle = C.roadEdge;
+  for (const i of roads) paintRoadTile(ctx, game, i, 1.5, 9);
+
+  // 2. Pavement.
+  ctx.fillStyle = C.sidewalk;
+  for (const i of roads) paintRoadTile(ctx, game, i, 3.5, 8);
+  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  for (const i of roads) paintRoadTile(ctx, game, i, 8.5, 6);
+
+  // 3. The road itself, coloured by how full it is.
+  for (const i of roads) {
+    const u = util[i];
+    const closed = game.blocked.has(i);
+    let colour: string = C.road;
+    if (closed) colour = '#6b5a3a';
+    else if (u >= CONFIG.traffic.jamAt) colour = C.roadJam;
+    else if (u > CONFIG.traffic.warnAt) {
+      const k = (u - CONFIG.traffic.warnAt) / (CONFIG.traffic.jamAt - CONFIG.traffic.warnAt);
+      colour = mix(C.road, C.roadWarn, Math.min(1, k));
+    } else if (u > 0.3) {
+      colour = mix(C.road, C.roadWarn, (u - 0.3) * 0.5);
+    }
+    ctx.fillStyle = colour;
+    paintRoadTile(ctx, game, i, 8, 6);
+  }
+
+  // 4. Markings: a dashed centre line along straights, a plain patch at junctions.
+  ctx.strokeStyle = 'rgba(233,227,196,0.5)';
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([5, 7]);
+  ctx.beginPath();
+  for (const i of roads) {
+    const x = tx(i) * TS;
+    const y = ty(i) * TS;
+    const [up, right, down, left] = roadLinks(game, i);
+    const ends = Number(up) + Number(right) + Number(down) + Number(left);
+    if (ends > 2) continue;
+    if (up && down && !left && !right) {
+      ctx.moveTo(x + TS / 2, y);
+      ctx.lineTo(x + TS / 2, y + TS);
+    } else if (left && right && !up && !down) {
+      ctx.moveTo(x, y + TS / 2);
+      ctx.lineTo(x + TS, y + TS / 2);
+    }
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Zebra stripes where a road meets a dead end, and a dot at every junction.
+  for (const i of roads) {
+    const [up, right, down, left] = roadLinks(game, i);
+    const ends = Number(up) + Number(right) + Number(down) + Number(left);
+    const x = tx(i) * TS;
+    const y = ty(i) * TS;
+    if (ends > 2) {
+      ctx.fillStyle = 'rgba(233,227,196,0.14)';
+      ctx.beginPath();
+      ctx.arc(x + TS / 2, y + TS / 2, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 5. Jams breathe, so a bad corner catches the eye from across the map.
+  for (const i of roads) {
+    if (util[i] < CONFIG.traffic.jamAt) continue;
+    const pulse = 0.18 + Math.sin(st.timeMs / 420 + i) * 0.1;
+    ctx.fillStyle = `rgba(255,90,70,${pulse})`;
+    paintRoadTile(ctx, game, i, 4, 8);
+  }
+
+  // 6. Street lamps, on every third tile of the network.
+  for (const i of roads) {
+    if ((tx(i) + ty(i) * 2) % 3 !== 0) continue;
+    const x = tx(i) * TS;
+    const y = ty(i) * TS;
+    const [, , , left] = roadLinks(game, i);
+    const lx = left ? x + 6 : x + TS - 6;
+    const ly = y + 7;
+    if (st.nightK > 0.22) {
+      const glow = lampGlow();
+      if (glow) {
+        ctx.globalAlpha = Math.min(1, (st.nightK - 0.22) * 2.2);
+        ctx.drawImage(glow, lx - 34, ly - 30);
+        ctx.globalAlpha = 1;
+      }
+    }
+    ctx.fillStyle = '#3a4150';
+    ctx.fillRect(lx - 0.9, ly - 5, 1.8, 11);
+    ctx.fillStyle = st.nightK > 0.22 ? '#ffe49a' : '#cfd6e0';
+    ctx.beginPath();
+    ctx.ellipse(lx, ly - 6, 2.6, 1.8, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
-/** All non-road buildings, with their pop-in animation. */
+/** The pool of light under a lamp, painted once and reused. */
+let lampSprite: HTMLCanvasElement | null = null;
+function lampGlow(): HTMLCanvasElement | null {
+  if (lampSprite) return lampSprite;
+  const c = document.createElement('canvas');
+  c.width = 68;
+  c.height = 68;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  const grad = g.createRadialGradient(34, 34, 1, 34, 34, 34);
+  grad.addColorStop(0, 'rgba(255,224,150,0.32)');
+  grad.addColorStop(1, 'rgba(255,224,150,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 68, 68);
+  lampSprite = c;
+  return lampSprite;
+}
+
+/** Blend two colours; k = 0 gives the first. */
+function mix(a: string, b: string, k: number): string {
+  const [r1, g1, b1] = parseColor(a);
+  const [r2, g2, b2] = parseColor(b);
+  return `rgb(${clamp255(r1 * (1 - k) + r2 * k)},${clamp255(g1 * (1 - k) + g2 * k)},${clamp255(b1 * (1 - k) + b2 * k)})`;
+}
+
+// ------------------------------------------------------------------ buildings
+
+/** All non-road buildings, with their pop-in animation and their signs of life. */
 export function drawBuildings(ctx: CanvasRenderingContext2D, game: Game, st: DrawState): void {
   for (let i = 0; i < TILE_COUNT; i++) {
     const kind = game.tiles[i].building;
@@ -318,30 +549,28 @@ export function drawBuildings(ctx: CanvasRenderingContext2D, game: Game, st: Dra
     const bornAt = st.built.get(i);
     let scale = 1;
     if (bornAt !== undefined) {
-      const k = Math.min(1, (st.timeMs - bornAt) / 340);
+      const k = Math.min(1, (st.timeMs - bornAt) / 380);
       // Overshoot then settle: the small bounce that makes placing feel solid.
-      scale = k >= 1 ? 1 : 0.5 + 0.7 * k + Math.sin(k * Math.PI) * 0.14;
+      scale = k >= 1 ? 1 : 0.4 + 0.74 * k + Math.sin(k * Math.PI) * 0.18;
     }
 
     ctx.save();
-    ctx.translate(x + TS / 2, y + TS * 0.62);
+    ctx.translate(x + TS / 2, y + TS * 0.64);
     ctx.scale(scale, scale);
-    ctx.translate(-TS / 2, -TS * 0.62);
+    ctx.translate(-TS / 2, -TS * 0.64);
     drawBuilding(ctx, kind, TS, {
       occupancy: game.tiles[i].occupancy,
       capacity: BUILDINGS[kind].residents ?? 0,
       night: st.nightK,
       time: st.timeMs + i * 37,
-      variant: game.tiles[i].variant,
+      variant: game.tiles[i].variant + i,
     });
     ctx.restore();
 
-    // Chimney smoke, strongest when people are home and the air is cold.
     const residents = BUILDINGS[kind].residents;
     if (residents && game.tiles[i].occupancy > 0) {
       const evening = st.hour > 17 ? Math.min(1, (st.hour - 17) / 2) : st.hour < 9 ? 0.7 : 0.12;
-      drawSmoke(ctx, x + TS * 0.68, y + TS * 0.2, st.timeMs, (i % 11) / 11, evening * scale);
-      // A home whose people cannot find work shows it before anyone packs.
+      drawSmoke(ctx, x + TS * 0.7, y + TS * 0.16, st.timeMs, (i % 11) / 11, evening * scale);
       const jobless = game.joblessAt(i);
       if (jobless > 0) drawUnsettled(ctx, x, y, st.timeMs, jobless);
     }
@@ -355,15 +584,14 @@ function drawUnsettled(ctx: CanvasRenderingContext2D, x: number, y: number, time
   const k = 0.45 + Math.sin(time / 900) * 0.12;
   ctx.save();
   ctx.globalAlpha = Math.min(0.85, k + n * 0.08);
-  // A packing crate by the door.
   ctx.fillStyle = '#b08a57';
-  roundRect(ctx, x + 7, y + TS - 13, 8, 7, 1.5);
+  roundRect(ctx, x + 6, y + TS - 13, 8, 7, 1.5);
   ctx.fill();
   ctx.strokeStyle = 'rgba(60,40,20,0.55)';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(x + 7, y + TS - 9.5);
-  ctx.lineTo(x + 15, y + TS - 9.5);
+  ctx.moveTo(x + 6, y + TS - 9.5);
+  ctx.lineTo(x + 14, y + TS - 9.5);
   ctx.stroke();
   ctx.restore();
 }
@@ -398,8 +626,10 @@ interface BuildingArt {
 
 /**
  * One building, drawn into a size × size box at the origin.
- * A dark plate sits under the art and the art is lifted a few pixels, which
- * fakes just enough height to read as a building from above.
+ *
+ * Every kind gets a shadow, a dark plate and art lifted a few pixels off it, so
+ * it stands up; past that each has its own silhouette — a pitched roof and a
+ * chimney, a parapet and a water tank, an awning, a canopy over a stairwell.
  * Shared by the map and the build menu, so the icons always match the city.
  */
 export function drawBuilding(
@@ -411,206 +641,346 @@ export function drawBuilding(
   const s = size;
   const u = s / 44; // the art was drawn at 44px
   const night = art.night ?? 0;
-  // A few degrees of colour either way, fixed per tile: variety without a new palette.
-  const tint = ((art.variant ?? 1) % 3) * 9 - 9;
+  const v = art.variant ?? 1;
+  const tint = (v % 3) * 8 - 8;
   const base = shade(C[kind as keyof typeof C] as string, tint);
-  const lift = 3 * u;
+  const lift = 3.5 * u;
+  const time = art.time ?? 0;
+  const lit = night > 0.3;
+  /** Window colour: lit from inside once the light goes. */
+  const win = (on: boolean): string => (on && lit ? '#ffe9a8' : 'rgba(228,244,255,0.82)');
 
   if (!art.flat) {
-    ctx.fillStyle = 'rgba(14,32,18,0.26)';
+    ctx.fillStyle = 'rgba(14,32,18,0.3)';
     ctx.beginPath();
-    ctx.ellipse(s / 2 + 2 * u, s - 7 * u, s * 0.4, s * 0.17, 0, 0, Math.PI * 2);
+    ctx.ellipse(s / 2 + 2 * u, s - 6.5 * u, s * 0.4, s * 0.17, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
   // The shaded side of the block, peeking out below the lifted art.
-  if (kind !== 'park' && kind !== 'waterworks') {
-    ctx.fillStyle = shade(base, -62);
-    roundRect(ctx, 6 * u, 10 * u, s - 12 * u, s - 13 * u, 5 * u);
+  if (kind !== 'park' && kind !== 'waterworks' && kind !== 'bus') {
+    ctx.fillStyle = shade(base, -52);
+    roundRect(ctx, 7 * u, 13 * u, s - 14 * u, s - 17 * u, 5 * u);
     ctx.fill();
   }
 
   ctx.save();
   ctx.translate(0, -lift);
 
-  const lit = (on: boolean) => (on && night > 0.32 ? '#ffe9a8' : 'rgba(255,255,255,0.8)');
-
   switch (kind) {
     case 'house': {
-      ctx.fillStyle = base;
-      roundRect(ctx, 7 * u, 15 * u, s - 14 * u, s - 21 * u, 4 * u);
+      // A path to the door and a hedge along the front: enough garden to read.
+      ctx.fillStyle = '#d3c6a8';
+      ctx.fillRect(s / 2 - 2.5 * u, s - 12 * u, 5 * u, 10 * u);
+      ctx.fillStyle = 'rgba(74,138,62,0.75)';
+      roundRect(ctx, 5 * u, s - 13 * u, 10 * u, 4 * u, 2 * u);
       ctx.fill();
-      ctx.fillStyle = shade(base, -48);
+      roundRect(ctx, s - 15 * u, s - 13 * u, 10 * u, 4 * u, 2 * u);
+      ctx.fill();
+
+      const bodyTop = 18 * u;
+      ctx.fillStyle = base;
+      roundRect(ctx, 7 * u, bodyTop, s - 14 * u, s - 28 * u, 2 * u);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fillRect(7 * u, bodyTop, s - 14 * u, 2 * u);
+      // Pitched roof with a ridge and an overhang.
+      const roof = shade(v % 2 === 0 ? C.roofWarm : C.roofTile, tint + 14);
+      ctx.fillStyle = roof;
       ctx.beginPath();
-      ctx.moveTo(4.5 * u, 17 * u);
-      ctx.lineTo(s / 2, 5 * u);
-      ctx.lineTo(s - 4.5 * u, 17 * u);
+      ctx.moveTo(4 * u, bodyTop + 1.5 * u);
+      ctx.lineTo(s / 2, 6.5 * u);
+      ctx.lineTo(s - 4 * u, bodyTop + 1.5 * u);
       ctx.closePath();
       ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,0.22)';
       ctx.beginPath();
-      ctx.moveTo(4.5 * u, 17 * u);
-      ctx.lineTo(s / 2, 5 * u);
-      ctx.lineTo(s / 2, 17 * u);
+      ctx.moveTo(4 * u, bodyTop + 1.5 * u);
+      ctx.lineTo(s / 2, 6.5 * u);
+      ctx.lineTo(s / 2, bodyTop + 1.5 * u);
       ctx.closePath();
       ctx.fill();
-      const occ = art.occupancy ?? 0;
-      const cap = Math.max(1, art.capacity ?? 5);
-      for (let k = 0; k < 4; k++) {
-        ctx.fillStyle = lit(k / 4 < occ / cap);
-        roundRect(ctx, (12 + (k % 2) * 13) * u, (23 + Math.floor(k / 2) * 9) * u, 7 * u, 6 * u, 1.5 * u);
-        ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+      ctx.lineWidth = 1 * u;
+      ctx.beginPath();
+      ctx.moveTo(s / 2, 6.5 * u);
+      ctx.lineTo(s / 2, bodyTop + 1.5 * u);
+      ctx.stroke();
+      // Chimney.
+      ctx.fillStyle = shade(roof, -34);
+      ctx.fillRect(s - 16 * u, 8 * u, 4.5 * u, 8 * u);
+
+      // Door and two windows; the windows light up as people move in.
+      const filled = (art.capacity ?? 0) > 0 ? (art.occupancy ?? 0) / (art.capacity ?? 1) : 0;
+      ctx.fillStyle = shade(base, -52);
+      roundRect(ctx, s / 2 - 3.2 * u, s - 19 * u, 6.4 * u, 9 * u, 1 * u);
+      ctx.fill();
+      for (const [wx, on] of [[10.5 * u, filled > 0.2], [s - 17 * u, filled > 0.7]] as [number, boolean][]) {
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.fillRect(wx - 0.8 * u, 22.2 * u, 7.6 * u, 6.6 * u);
+        ctx.fillStyle = win(on);
+        ctx.fillRect(wx, 23 * u, 6 * u, 5 * u);
       }
       break;
     }
+
     case 'apartment': {
+      const top = 7 * u;
       ctx.fillStyle = base;
-      roundRect(ctx, 8 * u, 7 * u, s - 16 * u, s - 14 * u, 4 * u);
+      roundRect(ctx, 7 * u, top, s - 14 * u, s - top - 9 * u, 2.5 * u);
       ctx.fill();
-      ctx.fillStyle = shade(base, 26);
-      roundRect(ctx, 8 * u, 7 * u, s - 16 * u, 6 * u, 3 * u);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(0,0,0,0.12)';
-      ctx.fillRect(s - 13 * u, 11 * u, 5 * u, s - 18 * u);
+      // Parapet and a water tank on the roof.
+      ctx.fillStyle = shade(base, 28);
+      ctx.fillRect(6 * u, top - 1.5 * u, s - 12 * u, 3 * u);
+      ctx.fillStyle = shade(C.roofSlate, 10);
+      ctx.fillRect(s - 17 * u, top - 6 * u, 7 * u, 5 * u);
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      ctx.fillRect(s - 13 * u, top, 6 * u, s - top - 9 * u);
+
+      // Window grid with balcony rails: the signature of a block of flats.
+      const cap = art.capacity ?? 16;
       const occ = art.occupancy ?? 0;
-      const cap = Math.max(1, art.capacity ?? 16);
-      let k = 0;
-      for (let row = 0; row < 3; row++) {
+      let n = 0;
+      for (let row = 0; row < 4; row++) {
         for (let col = 0; col < 3; col++) {
-          ctx.fillStyle = lit(k / 9 < occ / cap);
-          ctx.fillRect((13 + col * 7) * u, (17 + row * 8) * u, 5 * u, 5 * u);
-          k++;
+          const wx = 11 * u + col * 7.5 * u;
+          const wy = 11.5 * u + row * 6.2 * u;
+          const on = (n / 12) * cap < occ;
+          n++;
+          ctx.fillStyle = win(on);
+          ctx.fillRect(wx, wy, 5 * u, 3.6 * u);
+          ctx.fillStyle = 'rgba(0,0,0,0.2)';
+          ctx.fillRect(wx, wy + 3.6 * u, 5 * u, 0.9 * u);
         }
       }
+      ctx.fillStyle = shade(base, -58);
+      roundRect(ctx, s / 2 - 4 * u, s - 16 * u, 8 * u, 7 * u, 1 * u);
+      ctx.fill();
       break;
     }
+
     case 'office': {
-      ctx.fillStyle = base;
-      roundRect(ctx, 5 * u, 6 * u, s - 10 * u, s - 13 * u, 4 * u);
+      // A pale tower of glass with a setback top: the tallest silhouette here.
+      const skin = mix(base, '#e9f2fb', 0.2);
+      ctx.fillStyle = skin;
+      roundRect(ctx, 6 * u, 9 * u, s - 12 * u, s - 18 * u, 2 * u);
       ctx.fill();
-      ctx.fillStyle = shade(base, 30);
-      roundRect(ctx, 5 * u, 6 * u, s - 10 * u, 5 * u, 3 * u);
+      ctx.fillStyle = mix(base, '#ffffff', 0.55);
+      roundRect(ctx, 11 * u, 3.5 * u, s - 22 * u, 7 * u, 1.5 * u);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.2)';
-      for (let row = 0; row < 3; row++) ctx.fillRect(9 * u, (14 + row * 7) * u, s - 18 * u, 3.4 * u);
-      if (night > 0.32) {
-        ctx.fillStyle = 'rgba(255,233,168,0.8)';
-        ctx.fillRect(11 * u, 14 * u, 7 * u, 3.4 * u);
-        ctx.fillRect(25 * u, 21 * u, 7 * u, 3.4 * u);
-        ctx.fillRect(16 * u, 28 * u, 7 * u, 3.4 * u);
+      // Parapet line where the setback meets the tower.
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.fillRect(6 * u, 9 * u, s - 12 * u, 1.6 * u);
+
+      // Bands of glazing with thin mullions between them.
+      for (let row = 0; row < 4; row++) {
+        const wy = 12 * u + row * 5.6 * u;
+        ctx.fillStyle = 'rgba(22,48,72,0.55)';
+        ctx.fillRect(8 * u, wy - 0.6 * u, s - 16 * u, 4.8 * u);
+        for (let col = 0; col < 4; col++) {
+          const on = lit && (row + col) % 3 !== 0;
+          ctx.fillStyle = on ? '#ffe3a0' : C.glass;
+          ctx.fillRect(9 * u + col * 6.6 * u, wy, 5.2 * u, 3.6 * u);
+        }
       }
-      ctx.fillStyle = shade(base, -45);
-      roundRect(ctx, 16 * u, 1.5 * u, 12 * u, 5 * u, 2 * u);
-      ctx.fill();
-      break;
-    }
-    case 'shop': {
-      ctx.fillStyle = base;
-      roundRect(ctx, 6 * u, 13 * u, s - 12 * u, s - 19 * u, 4 * u);
-      ctx.fill();
-      for (let k = 0; k < 5; k++) {
-        ctx.fillStyle = k % 2 === 0 ? '#fff6ec' : shade(base, -38);
-        ctx.fillRect((6 + k * 6.4) * u, 13 * u, 6.4 * u, 7 * u);
-      }
-      ctx.fillStyle = shade(base, -52);
-      roundRect(ctx, 11 * u, 5.5 * u, s - 22 * u, 6 * u, 2 * u);
-      ctx.fill();
-      ctx.fillStyle = lit(true);
-      roundRect(ctx, 15 * u, 24 * u, 14 * u, 10 * u, 1.5 * u);
-      ctx.fill();
-      break;
-    }
-    case 'park': {
-      ctx.fillStyle = base;
-      roundRect(ctx, 4 * u, 5 * u, s - 8 * u, s - 10 * u, 10 * u);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.1)';
-      roundRect(ctx, 4 * u, 5 * u, s - 8 * u, (s - 10 * u) / 2, 10 * u);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,248,230,0.55)';
-      ctx.lineWidth = 2.6 * u;
+
+      // A sheen across the glass, and the plant on the roof.
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
       ctx.beginPath();
       ctx.moveTo(7 * u, 31 * u);
-      ctx.quadraticCurveTo(22 * u, 19 * u, 37 * u, 29 * u);
-      ctx.stroke();
-      for (const [cx, cy, r] of [
-        [13, 15, 5],
-        [30, 13, 6.2],
-        [21, 32, 4.4],
-      ]) {
-        ctx.fillStyle = 'rgba(20,60,30,0.18)';
-        ctx.beginPath();
-        ctx.arc(cx * u + 1.5 * u, cy * u + 2 * u, r * u, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = shade(base, -46);
-        ctx.beginPath();
-        ctx.arc(cx * u, cy * u, r * u, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,0.16)';
-        ctx.beginPath();
-        ctx.arc(cx * u - r * u * 0.3, cy * u - r * u * 0.3, r * u * 0.45, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.lineTo(s - 7 * u, 14 * u);
+      ctx.lineTo(s - 7 * u, 18 * u);
+      ctx.lineTo(7 * u, 35 * u);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = shade(C.roofSlate, 26);
+      ctx.fillRect(14 * u, 0.5 * u, 5 * u, 3 * u);
+      ctx.fillRect(22 * u, 1.5 * u, 3.5 * u, 2 * u);
+      ctx.fillStyle = shade(base, -40);
+      roundRect(ctx, s / 2 - 5 * u, s - 13 * u, 10 * u, 4 * u, 1 * u);
+      ctx.fill();
       break;
     }
-    case 'metro': {
+
+    case 'shop': {
       ctx.fillStyle = base;
-      roundRect(ctx, 5 * u, 7 * u, s - 10 * u, s - 15 * u, 6 * u);
+      roundRect(ctx, 6 * u, 14 * u, s - 12 * u, s - 23 * u, 2 * u);
       ctx.fill();
-      ctx.fillStyle = shade(base, 32);
-      roundRect(ctx, 5 * u, 7 * u, s - 10 * u, 6 * u, 4 * u);
+      // Sign board above a striped awning over a wide display window.
+      ctx.fillStyle = '#f3ead6';
+      roundRect(ctx, 8 * u, 8.5 * u, s - 16 * u, 6.5 * u, 1.5 * u);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.95)';
-      ctx.font = `bold ${17 * u}px ui-sans-serif, system-ui, sans-serif`;
+      ctx.fillStyle = shade(base, -18);
+      ctx.fillRect(11 * u, 10.6 * u, s - 22 * u, 2.4 * u);
+      if (lit) {
+        ctx.fillStyle = 'rgba(255,233,168,0.5)';
+        roundRect(ctx, 8 * u, 8.5 * u, s - 16 * u, 6.5 * u, 1.5 * u);
+        ctx.fill();
+      }
+
+      const stripeW = 4 * u;
+      for (let k = 0; k < 7; k++) {
+        ctx.fillStyle = k % 2 === 0 ? '#f5f1e6' : shade(base, -24);
+        ctx.fillRect(5 * u + k * stripeW, 19 * u, stripeW, 5 * u);
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      ctx.fillRect(5 * u, 24 * u, s - 10 * u, 1.5 * u);
+
+      ctx.fillStyle = win(true);
+      ctx.fillRect(10 * u, 27 * u, s - 26 * u, 8 * u);
+      ctx.fillStyle = shade(base, -58);
+      ctx.fillRect(s - 15 * u, 27 * u, 7 * u, 8 * u);
+      // Crates on the pavement.
+      ctx.fillStyle = '#b48a56';
+      ctx.fillRect(8 * u, s - 11 * u, 5 * u, 4 * u);
+      ctx.fillRect(13.5 * u, s - 10 * u, 4 * u, 3 * u);
+      break;
+    }
+
+    case 'park': {
+      // Lawn, winding path, pond, planting, a bench and a lamp. No faces.
+      ctx.fillStyle = base;
+      roundRect(ctx, 2 * u, 4 * u, s - 4 * u, s - 8 * u, 7 * u);
+      ctx.fill();
+      ctx.fillStyle = shade(base, -22);
+      roundRect(ctx, 2 * u, 4 * u, s - 4 * u, s - 8 * u, 7 * u);
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = '#d9cba6';
+      ctx.beginPath();
+      ctx.moveTo(2 * u, 30 * u);
+      ctx.quadraticCurveTo(s / 2, 20 * u, s + 2 * u, 28 * u);
+      ctx.lineTo(s + 2 * u, 33 * u);
+      ctx.quadraticCurveTo(s / 2, 25 * u, 2 * u, 35 * u);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = C.water[0];
+      ctx.beginPath();
+      ctx.ellipse(13 * u, 15 * u, 7 * u, 4.5 * u, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(10 * u, 13.5 * u, 4 * u, 1 * u);
+      ctx.restore();
+
+      for (const [px, py, r] of [[30 * u, 14 * u, 6 * u], [34 * u, 30 * u, 5 * u], [11 * u, 32 * u, 4.5 * u]]) {
+        const lean = sway(time, px) * 1.2;
+        ctx.fillStyle = 'rgba(20,50,20,0.25)';
+        ctx.beginPath();
+        ctx.ellipse(px + 1.5 * u, py + 3 * u, r, r * 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = C.trunk;
+        ctx.fillRect(px - 1 * u, py - 1 * u, 2 * u, 4 * u);
+        ctx.fillStyle = C.tree;
+        ctx.beginPath();
+        ctx.arc(px + lean, py - 2.5 * u, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = C.treeLight;
+        ctx.beginPath();
+        ctx.arc(px + lean - r * 0.3, py - 3.4 * u, r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Bench.
+      ctx.fillStyle = '#8a6a44';
+      ctx.fillRect(20 * u, 34 * u, 9 * u, 2.2 * u);
+      ctx.fillStyle = '#6d5436';
+      ctx.fillRect(20 * u, 36 * u, 1.6 * u, 2 * u);
+      ctx.fillRect(27.4 * u, 36 * u, 1.6 * u, 2 * u);
+      break;
+    }
+
+    case 'metro': {
+      ctx.fillStyle = shade(base, -30);
+      roundRect(ctx, 6 * u, 13 * u, s - 12 * u, s - 21 * u, 3 * u);
+      ctx.fill();
+      // Stairs going down, a canopy over them, and a totem sign.
+      ctx.fillStyle = '#2d3344';
+      roundRect(ctx, 11 * u, 20 * u, s - 22 * u, 14 * u, 2 * u);
+      ctx.fill();
+      ctx.fillStyle = '#4a5368';
+      for (let k = 0; k < 4; k++) ctx.fillRect(11 * u, (21 + k * 3.2) * u, s - 22 * u, 1.6 * u);
+      ctx.fillStyle = base;
+      roundRect(ctx, 8 * u, 11 * u, s - 16 * u, 7 * u, 2 * u);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(8 * u, 11 * u, s - 16 * u, 2 * u);
+      ctx.fillStyle = lit ? '#ffe9a8' : '#ffffff';
+      ctx.font = `bold ${13 * u}px ui-sans-serif, system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('M', s / 2, s / 2 + 1.5 * u);
-      ctx.fillStyle = 'rgba(255,255,255,0.32)';
-      ctx.fillRect(10 * u, 30 * u, s - 20 * u, 2.6 * u);
+      ctx.fillText('M', s / 2, 15 * u);
+      ctx.fillStyle = '#d6dbe6';
+      ctx.fillRect(9 * u, 34 * u, s - 18 * u, 1.6 * u);
       break;
     }
+
     case 'bus': {
-      ctx.fillStyle = shade(base, -34);
-      roundRect(ctx, 7 * u, 25 * u, s - 14 * u, 9 * u, 3 * u);
+      // A shelter: glass back, flat roof, a bench and a pole with a sign.
+      ctx.fillStyle = 'rgba(90,100,115,0.3)';
+      roundRect(ctx, 7 * u, 18 * u, s - 14 * u, s - 27 * u, 2 * u);
       ctx.fill();
+      ctx.fillStyle = 'rgba(190,230,240,0.55)';
+      ctx.fillRect(9 * u, 20 * u, s - 18 * u, 9 * u);
       ctx.fillStyle = base;
-      roundRect(ctx, 5 * u, 11 * u, s - 10 * u, 12 * u, 4 * u);
+      roundRect(ctx, 5 * u, 14 * u, s - 10 * u, 5 * u, 1.5 * u);
       ctx.fill();
-      ctx.fillStyle = shade(base, 30);
-      roundRect(ctx, 5 * u, 11 * u, s - 10 * u, 4 * u, 3 * u);
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.fillRect(5 * u, 14 * u, s - 10 * u, 1.6 * u);
+      ctx.fillStyle = '#8a6a44';
+      ctx.fillRect(11 * u, 30 * u, s - 22 * u, 2.2 * u);
+      ctx.fillStyle = '#4b5365';
+      ctx.fillRect(s - 11 * u, 12 * u, 1.8 * u, 22 * u);
+      ctx.fillStyle = lit ? '#ffe9a8' : '#eef3f8';
+      roundRect(ctx, s - 15 * u, 10 * u, 9 * u, 6 * u, 1.5 * u);
       ctx.fill();
-      ctx.fillStyle = lit(true);
-      ctx.fillRect(10 * u, 16 * u, 10 * u, 5 * u);
-      ctx.fillRect(24 * u, 16 * u, 10 * u, 5 * u);
+      ctx.fillStyle = shade(base, -60);
+      roundRect(ctx, s - 13.5 * u, 12 * u, 6 * u, 2.5 * u, 0.8 * u);
+      ctx.fill();
       break;
     }
+
     case 'waterworks': {
-      ctx.fillStyle = shade(base, -30);
-      roundRect(ctx, 4 * u, 5 * u, s - 8 * u, s - 10 * u, 11 * u);
+      // A round tank, a pump house and the pipe between them.
+      ctx.fillStyle = 'rgba(60,80,100,0.25)';
+      roundRect(ctx, 4 * u, 12 * u, s - 8 * u, s - 18 * u, 4 * u);
       ctx.fill();
-      ctx.fillStyle = base;
-      roundRect(ctx, 7 * u, 8 * u, s - 14 * u, s - 16 * u, 9 * u);
+      ctx.fillStyle = shade(base, -22);
+      ctx.beginPath();
+      ctx.arc(16 * u, 24 * u, 10 * u, 0, Math.PI * 2);
       ctx.fill();
-      const t = (art.time ?? 0) / 600;
-      for (let k = 0; k < 3; k++) {
-        ctx.strokeStyle = `rgba(255,255,255,${0.55 - k * 0.15})`;
-        ctx.lineWidth = 1.8 * u;
-        ctx.beginPath();
-        ctx.arc(s / 2, s / 2 - 1 * u, (5 + k * 4.5 + (Math.sin(t + k) + 1) * 1.6) * u, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+      ctx.fillStyle = shade(base, 26);
+      ctx.beginPath();
+      ctx.arc(16 * u, 24 * u, 7 * u, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.4)';
+      ctx.beginPath();
+      ctx.ellipse(13 * u, 21 * u, 3.4 * u, 2 * u, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#9aa6b4';
+      ctx.fillRect(25 * u, 22 * u, 10 * u, 3 * u);
+      ctx.fillStyle = shade(C.roofSlate, 14);
+      roundRect(ctx, 28 * u, 25 * u, 11 * u, 12 * u, 1.5 * u);
+      ctx.fill();
+      ctx.fillStyle = lit ? '#ffe9a8' : '#dce7f0';
+      ctx.fillRect(30 * u, 28 * u, 7 * u, 4 * u);
       break;
     }
+
     case 'road': {
-      ctx.fillStyle = C.road;
-      roundRect(ctx, 4 * u, 4 * u, s - 8 * u, s - 8 * u, 6 * u);
+      ctx.fillStyle = C.roadEdge;
+      roundRect(ctx, 3 * u, 3 * u, s - 6 * u, s - 6 * u, 7 * u);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-      ctx.lineWidth = 2 * u;
-      ctx.setLineDash([4 * u, 4 * u]);
+      ctx.fillStyle = C.sidewalk;
+      roundRect(ctx, 5 * u, 5 * u, s - 10 * u, s - 10 * u, 6 * u);
+      ctx.fill();
+      ctx.fillStyle = C.road;
+      roundRect(ctx, 9 * u, 3 * u, s - 18 * u, s - 6 * u, 2 * u);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(233,227,196,0.65)';
+      ctx.lineWidth = 1.8 * u;
+      ctx.setLineDash([4 * u, 5 * u]);
       ctx.beginPath();
-      ctx.moveTo(s / 2, 7 * u);
-      ctx.lineTo(s / 2, s - 7 * u);
+      ctx.moveTo(s / 2, 5 * u);
+      ctx.lineTo(s / 2, s - 5 * u);
       ctx.stroke();
       ctx.setLineDash([]);
       break;
@@ -620,13 +990,15 @@ export function drawBuilding(
   ctx.restore();
 }
 
+// --------------------------------------------------------------------- cursor
+
 /** Hover ghost, validity tint, aura ring, and which homes an aura would reach. */
 export function drawCursor(ctx: CanvasRenderingContext2D, game: Game, st: DrawState): void {
   if (st.hover === null) return;
   const i = st.hover;
   const x = tx(i) * TS;
   const y = ty(i) * TS;
-  const breathe = 0.75 + Math.sin(st.timeMs / 320) * 0.25;
+  const breathe = 0.75 + Math.sin(st.timeMs / 340) * 0.25;
 
   if (st.erasing) {
     const ok = game.canRemove(i);
@@ -646,7 +1018,7 @@ export function drawCursor(ctx: CanvasRenderingContext2D, game: Game, st: DrawSt
 
   const kind = st.selected;
   if (!kind) {
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
     ctx.lineWidth = 2;
     roundRect(ctx, x + 2, y + 2, TS - 4, TS - 4, 9);
     ctx.stroke();
@@ -716,7 +1088,7 @@ export function drawDayNight(
   // A touch of gold as the light goes, then blue once it has gone.
   const dusk = Math.max(0, 1 - Math.abs(nightK - 0.45) / 0.45);
   if (dusk > 0) {
-    ctx.fillStyle = `rgba(255,170,90,${0.12 * dusk})`;
+    ctx.fillStyle = `rgba(255,170,90,${0.13 * dusk})`;
     ctx.fillRect(0, 0, w, h);
   }
   const g = ctx.createLinearGradient(0, 0, 0, h);
@@ -725,10 +1097,9 @@ export function drawDayNight(
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
 
-  // A soft vignette keeps the eye on the middle of the board.
   const v = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.75);
   v.addColorStop(0, 'rgba(0,0,0,0)');
-  v.addColorStop(1, `rgba(0,0,0,${0.3 + 0.2 * nightK})`);
+  v.addColorStop(1, `rgba(4,8,18,${0.35 + 0.25 * nightK})`);
   ctx.fillStyle = v;
   ctx.fillRect(0, 0, w, h);
 }

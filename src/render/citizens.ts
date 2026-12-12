@@ -50,6 +50,8 @@ interface Agent {
   /** Looks. */
   color: string;
   body: number;
+  /** True while slowing: the brake lights come on. */
+  braking: boolean;
   jitter: number;
   /** Current position and heading, kept for drawing. */
   x: number;
@@ -251,6 +253,7 @@ export class Citizens {
         ? CAR_COLORS[Math.floor(r1 * CAR_COLORS.length)]
         : COAT_COLORS[Math.floor(r2 * COAT_COLORS.length)],
       body: Math.floor(r3 * 3),
+      braking: false,
       jitter: r1,
       x: cx(home),
       y: cy(home),
@@ -266,7 +269,7 @@ export class Citizens {
     const hit = this.routes.get(key);
     if (hit !== undefined) return hit;
     const road = roadRouteBetween(game.tiles, from, to, game.blocked);
-    const built = road ? makeRoute(from, road, to, walk ? 14 : 5.5) : null;
+    const built = road ? makeRoute(from, road, to, walk ? 16.5 : 5.5) : null;
     this.routes.set(key, built);
     return built;
   }
@@ -375,6 +378,7 @@ export class Citizens {
     const left = route.len - a.s;
     if (left < 26) target = Math.min(target, 10 + left * 1.4);
 
+    a.braking = target < a.v - 2;
     const accel = target > a.v ? 42 : 150;
     a.v += Math.max(-accel * dt, Math.min(accel * dt, target - a.v));
     a.v = Math.max(0, a.v);
@@ -445,28 +449,55 @@ export class Citizens {
 
   private drawCar(ctx: CanvasRenderingContext2D, a: Agent, nightK: number): void {
     const ang = Math.atan2(a.hy, a.hx);
-    const len = a.body === 2 ? 15 : a.body === 1 ? 12.5 : 11;
-    const wid = a.body === 2 ? 7 : 6.4;
+    // Three shapes: a hatchback, a saloon and a van.
+    const van = a.body === 2;
+    const len = van ? 16 : a.body === 1 ? 13 : 11;
+    const wid = van ? 7.4 : 6.4;
 
     ctx.save();
     ctx.translate(a.x, a.y);
     ctx.rotate(ang);
 
     // Shadow on the tarmac.
-    ctx.fillStyle = 'rgba(8,14,24,0.28)';
-    roundRect(ctx, -len / 2 + 1.2, -wid / 2 + 1.6, len, wid, 2.6);
+    ctx.fillStyle = 'rgba(8,14,24,0.3)';
+    roundRect(ctx, -len / 2 + 1.2, -wid / 2 + 1.8, len, wid, 2.6);
     ctx.fill();
 
-    // Body, roof and windscreen read even at a distance.
+    // Wheels poking out either side.
+    ctx.fillStyle = '#23262e';
+    for (const dx of [-len * 0.28, len * 0.3]) {
+      ctx.fillRect(dx - 1.6, -wid / 2 - 0.7, 3.2, 1.5);
+      ctx.fillRect(dx - 1.6, wid / 2 - 0.8, 3.2, 1.5);
+    }
+
+    // Body, cabin and windscreen read even at a distance.
     ctx.fillStyle = a.color;
-    roundRect(ctx, -len / 2, -wid / 2, len, wid, 2.6);
+    roundRect(ctx, -len / 2, -wid / 2, len, wid, van ? 1.8 : 2.8);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    roundRect(ctx, -len / 2 + 1, -wid / 2 + 0.8, len - 2, wid * 0.32, 1.6);
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    roundRect(ctx, -len / 2 + 1, -wid / 2 + 0.7, len - 2, wid * 0.3, 1.4);
     ctx.fill();
-    ctx.fillStyle = 'rgba(18,26,38,0.55)';
-    roundRect(ctx, -len * 0.06, -wid / 2 + 1.1, len * 0.3, wid - 2.2, 1.4);
-    ctx.fill();
+    ctx.fillStyle = 'rgba(18,26,38,0.5)';
+    if (van) {
+      roundRect(ctx, -len * 0.42, -wid / 2 + 1, len * 0.34, wid - 2, 1.2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      roundRect(ctx, len * 0.04, -wid / 2 + 1, len * 0.36, wid - 2, 1.2);
+      ctx.fill();
+    } else {
+      roundRect(ctx, -len * 0.08, -wid / 2 + 1.1, len * 0.3, wid - 2.2, 1.4);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(18,26,38,0.3)';
+      roundRect(ctx, -len * 0.42, -wid / 2 + 1.3, len * 0.26, wid - 2.6, 1.2);
+      ctx.fill();
+    }
+
+    // Brake lights, whenever this car is actually slowing down.
+    if (a.braking) {
+      ctx.fillStyle = 'rgba(255,70,50,0.9)';
+      ctx.fillRect(-len / 2 - 0.6, -wid / 2 + 0.7, 1.6, 1.5);
+      ctx.fillRect(-len / 2 - 0.6, wid / 2 - 2.2, 1.6, 1.5);
+    }
 
     if (nightK > 0.25) {
       const k = Math.min(1, (nightK - 0.25) * 2);

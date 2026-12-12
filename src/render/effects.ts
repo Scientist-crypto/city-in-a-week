@@ -20,9 +20,19 @@ interface Puff {
   color: string;
 }
 
+interface Ring {
+  x: number;
+  y: number;
+  r: number;
+  life: number;
+  max: number;
+  color: string;
+}
+
 export class Effects {
   private texts: FloatText[] = [];
   private puffs: Puff[] = [];
+  private rings: Ring[] = [];
   /** Screen shake, in world units. */
   private shake = 0;
 
@@ -47,6 +57,11 @@ export class Effects {
     }
   }
 
+  /** A ring that pushes out from a new building: the thump you can see. */
+  ring(x: number, y: number, color = '#ffffff', max = 440): void {
+    this.rings.push({ x, y, r: 6, life: max, max, color });
+  }
+
   kick(amount: number): void {
     this.shake = Math.min(10, this.shake + amount);
   }
@@ -68,11 +83,24 @@ export class Effects {
       p.y += p.vy * (dtMs / 16);
       p.vy += 0.05 * (dtMs / 16);
     }
+    for (const r of this.rings) r.life -= dtMs;
     this.texts = this.texts.filter((t) => t.life > 0);
     this.puffs = this.puffs.filter((p) => p.life > 0);
+    this.rings = this.rings.filter((r) => r.life > 0);
   }
 
   draw(ctx: CanvasRenderingContext2D): void {
+    for (const r of this.rings) {
+      const k = 1 - r.life / r.max;
+      ctx.globalAlpha = (1 - k) * 0.5;
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = 3 * (1 - k) + 0.5;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r + k * 30, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
     for (const p of this.puffs) {
       const k = p.life / p.max;
       ctx.globalAlpha = k * 0.75;
