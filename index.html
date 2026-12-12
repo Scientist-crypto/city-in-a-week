@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f1623" />
+    <title>City in a Week</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="map"></canvas>
+
+      <header id="topbar" class="glass">
+        <div class="brand">
+          <div class="city-name" id="cityName">—</div>
+          <button class="seed-chip" id="seedChip" title="Copy this seed to replay the same map">seed</button>
+        </div>
+
+        <div class="stats" id="stats">
+          <div class="stat" data-stat="money">
+            <span class="stat-label">Money</span>
+            <span class="stat-value" id="statMoney">$0</span>
+            <span class="stat-sub" id="statMoneySub">&nbsp;</span>
+          </div>
+          <div class="stat" data-stat="happy">
+            <span class="stat-label">Happiness</span>
+            <span class="stat-value" id="statHappy">0</span>
+            <div class="meter"><i id="meterHappy"></i></div>
+          </div>
+          <div class="stat" data-stat="traffic">
+            <span class="stat-label">Traffic</span>
+            <span class="stat-value" id="statTraffic">0</span>
+            <div class="meter"><i id="meterTraffic"></i></div>
+          </div>
+          <div class="stat" data-stat="pop">
+            <span class="stat-label">Population</span>
+            <span class="stat-value" id="statPop">0</span>
+            <span class="stat-sub" id="statPopSub">&nbsp;</span>
+          </div>
+        </div>
+
+        <div class="clock">
+          <div class="day-line">
+            <span class="day-label" id="dayLabel">Day 1</span>
+            <span class="phase-pill" id="phasePill">Morning</span>
+          </div>
+          <div class="day-progress"><i id="dayProgress"></i></div>
+          <div class="clock-row">
+            <span class="timer" id="timer">3:00</span>
+            <button class="icon-btn" id="pauseBtn" title="Pause (space)">❚❚</button>
+            <button class="icon-btn" id="muteBtn" title="Mute">♪</button>
+          </div>
+        </div>
+      </header>
+
+      <div id="tooltip" class="glass"></div>
+
+      <div id="sideControls">
+        <button class="icon-btn" id="zoomIn" title="Zoom in">+</button>
+        <button class="icon-btn" id="zoomOut" title="Zoom out">−</button>
+        <button class="icon-btn" id="zoomFit" title="Fit the map">⤢</button>
+      </div>
+
+      <footer id="buildbar" class="glass"></footer>
+
+      <div id="modalLayer"></div>
+      <div id="toastLayer"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
