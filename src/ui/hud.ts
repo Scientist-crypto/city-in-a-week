@@ -33,6 +33,8 @@ export class Hud {
       const card = document.createElement('div');
       card.className = 'build-card';
       card.dataset.kind = kind;
+      // The card wears the building's own colour, so the menu is scannable.
+      card.style.setProperty('--tint', CONFIG.colors[kind]);
 
       const canvas = document.createElement('canvas');
       canvas.width = 80;
@@ -40,7 +42,7 @@ export class Hud {
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.scale(80 / 44, 80 / 44);
-        drawBuilding(ctx, kind, 44, { occupancy: 4, capacity: 5 });
+        drawBuilding(ctx, kind, 44, { occupancy: 4, capacity: 5, flat: true });
       }
 
       card.append(canvas);

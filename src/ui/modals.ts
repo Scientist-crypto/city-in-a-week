@@ -10,9 +10,9 @@ export function closeModal(): void {
   l.innerHTML = '';
 }
 
-function open(html: string): HTMLElement {
+function open(html: string, extraClass = ''): HTMLElement {
   const l = layer();
-  l.innerHTML = `<div class="modal">${html}</div>`;
+  l.innerHTML = `<div class="modal ${extraClass}">${html}</div>`;
   l.classList.add('show');
   return l.querySelector('.modal') as HTMLElement;
 }
@@ -28,7 +28,8 @@ export function showStart(
 ): void {
   const best = loadBest();
   const saved = defaults.saved;
-  const modal = open(`
+  const modal = open(
+    `
     <div class="kicker">Seven days to build a city</div>
     <h2>City in a Week</h2>
     <p class="lede">You have seven days and a tight budget. Lay roads, raise homes, bring in work,
@@ -50,7 +51,9 @@ export function showStart(
       <button class="btn ${saved ? '' : 'primary'}" id="startBtn">${saved ? 'New run' : 'Start building'}</button>
       <button class="btn" id="randomBtn">Random seed</button>
     </div>
-  `);
+  `,
+    'title-card',
+  );
 
   modal.querySelector('#continueBtn')?.addEventListener('click', () => {
     closeModal();

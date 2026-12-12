@@ -75,6 +75,7 @@ html, body {
 
 .stats { display: flex; gap: 10px; flex: 1; justify-content: center; }
 .stat {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -89,6 +90,20 @@ html, body {
 .stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); }
 .stat-value { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .stat-sub { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* A hairline of the stat's own colour, so the eye finds the number it wants. */
+.stat::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  opacity: 0.55;
+}
+[data-stat="money"]::after { background: var(--money); }
+[data-stat="happy"]::after, [data-stat="traffic"]::after { display: none; }
+[data-stat="pop"]::after { background: var(--pop); }
 [data-stat="money"] .stat-value { color: var(--money); }
 [data-stat="happy"] .stat-value { color: var(--happy); }
 [data-stat="traffic"] .stat-value { color: var(--traffic); }
@@ -175,13 +190,25 @@ html, body {
   transition: transform 0.12s, border-color 0.15s, background 0.15s;
   user-select: none;
 }
+.build-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 12%;
+  width: 76%;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--tint, var(--accent));
+  opacity: 0.8;
+}
 .build-card:hover { transform: translateY(-3px); background: rgba(255, 255, 255, 0.11); }
 .build-card.active {
-  border-color: var(--accent);
-  background: rgba(124, 140, 255, 0.22);
-  box-shadow: 0 0 0 1px rgba(124, 140, 255, 0.5), 0 10px 26px rgba(124, 140, 255, 0.25);
+  border-color: color-mix(in srgb, var(--tint, #7c8cff) 70%, white 30%);
+  background: color-mix(in srgb, var(--tint, #7c8cff) 24%, transparent);
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--tint, #7c8cff) 35%, transparent);
   transform: translateY(-4px);
 }
+.build-card.active::before { opacity: 1; height: 4px; }
 .build-card.locked { opacity: 0.42; cursor: not-allowed; }
 .build-card.unaffordable .card-cost { color: var(--traffic); }
 .build-card canvas { width: 40px; height: 40px; display: block; margin: 0 auto 2px; }
@@ -246,6 +273,12 @@ html, body {
 }
 @keyframes pop { from { opacity: 0; transform: translateY(14px) scale(0.97); } }
 
+.modal.title-card {
+  background:
+    radial-gradient(120% 90% at 10% -10%, rgba(124, 140, 255, 0.35), transparent 60%),
+    radial-gradient(90% 70% at 100% 0%, rgba(74, 222, 128, 0.18), transparent 55%),
+    var(--panel-solid);
+}
 .modal .kicker { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
 .modal h2 { margin: 6px 0 4px; font-size: 26px; letter-spacing: -0.02em; }
 .modal h3 { margin: 18px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); }

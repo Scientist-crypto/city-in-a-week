@@ -137,9 +137,24 @@ So: several strategies are viable and score differently, growth without transit 
 careless player usually goes bankrupt. Road capacity was softened from 28 to 34 after this table, because
 a hand-built single-corridor city hit 100 traffic too easily — re-run the table after further tuning.
 
+## The look
+
+The map is drawn in `src/render/draw.ts`, in this order: board slab → terrain (three close grass
+tones scattered by tile variant, animated water, sand where land meets water) → roads (a dark casing
+pass, then a surface pass tinted by congestion, then markings, jam glows and night lamps) →
+buildings → cursor → day/night wash and vignette.
+
+Buildings are drawn by `drawBuilding()`, which the build menu uses too, so the icons always match the
+city. Each one gets a ground shadow, a dark plate underneath and the art lifted three pixels, which
+fakes just enough height to read from above; the tile's `variant` tints it a few degrees so a row of
+houses is not a row of clones. Windows light up at night in proportion to how full a home is.
+
+The HUD takes its accent colours from `CONFIG.colors`: build cards carry their building's colour as a
+top stripe and as their active glow, set from `hud.ts` as a `--tint` custom property.
+
 ## Known gaps and rough edges
 
-- Flooding shows as a blue tile wash only; no rain effect.
+- Flooding shows as a shimmering blue wash only; no rain particles.
 - Resuming a saved run re-shows the morning or night card for the phase it was saved in (deliberate).
 - The auto-player is for balancing, not a demo mode; it is not wired to any button.
 - `git` writes needed `dangerouslyDisableSandbox: true` in this environment; `npm` needs

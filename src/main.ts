@@ -5,7 +5,15 @@ import { tx, ty } from './sim/grid';
 import { Camera } from './render/camera';
 import { Effects } from './render/effects';
 import { Movers } from './render/vehicles';
-import { drawBuildings, drawCursor, drawDayNight, drawRoads, drawTerrain, type DrawState } from './render/draw';
+import {
+  drawBoard,
+  drawBuildings,
+  drawCursor,
+  drawDayNight,
+  drawRoads,
+  drawTerrain,
+  type DrawState,
+} from './render/draw';
 import { clearRun, loadRun, peekRun, saveRun } from './sim/save';
 import { Hud, type Tool } from './ui/hud';
 import { closeModal, showEnd, showMorning, showReport, showStart } from './ui/modals';
@@ -400,10 +408,7 @@ function frame(t: number): void {
   ctx.translate(shake.x, shake.y);
   camera.applyTo(ctx);
 
-  // Map shadow, so the board reads as a physical thing.
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.fillRect(6, 10, CONFIG.grid.w * TS, CONFIG.grid.h * TS);
-
+  drawBoard(ctx);
   drawTerrain(ctx, game, state);
   drawRoads(ctx, game, state);
   if (game.phase !== 'morning') movers.draw(ctx, nightK);
