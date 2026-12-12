@@ -152,6 +152,15 @@ sim gave them, and keeps a timetable of their own: leave home between 07:00 and 
 some time after 16:00, and head back — with a 46% chance of stopping at the nearest shop or park
 first. Short hops are walked, longer ones driven.
 
+Cars keep their distance with `gapAhead`, which only counts a car as being *in front* when it is
+travelling roughly the same way (`dot(headings) >= 0.35`). That test matters: without it two cars
+crossing at a junction each braked for the other and neither ever moved again, and a whole evening's
+traffic locked solid. Two more guards make a standstill impossible by construction — a car stopped
+for more than 1.1 s creeps forward regardless of the car ahead, and one stopped for 8 s is moved to
+its destination. `citizens.longestStill()` reports the worst standstill, and
+`tests/traffic-flow.test.ts` runs a whole day on a grid city (and a crossroads with two streams
+meeting head-on) and fails if anyone waits longer than 2.5 s.
+
 Routes come from `src/sim/paths.ts` (`roadRouteBetween`, `nearestReachable`), are cached per
 origin-destination pair, and are turned into a drivable line by offsetting each road centre to the
 right-hand side of travel and rounding the corners with two Chaikin passes. Cars ease up to speed,

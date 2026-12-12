@@ -52,6 +52,8 @@ interface Agent {
   body: number;
   /** True while slowing: the brake lights come on. */
   braking: boolean;
+  /** How long this one has been at a standstill while on a trip. */
+  stillMs: number;
   jitter: number;
   /** Current position and heading, kept for drawing. */
   x: number;
@@ -182,6 +184,13 @@ export class Citizens {
     return n;
   }
 
+  /** The longest any traveller has been standing still, in milliseconds. */
+  longestStill(): number {
+    let worst = 0;
+    for (const a of this.agents) if (a.route && a.stillMs > worst) worst = a.stillMs;
+    return worst;
+  }
+
   /** How many people are at home, at work, out on an errand, or on the road. */
   census(): { home: number; work: number; errand: number; travelling: number } {
     const out = { home: 0, work: 0, errand: 0, travelling: 0 };
@@ -254,6 +263,7 @@ export class Citizens {
         : COAT_COLORS[Math.floor(r2 * COAT_COLORS.length)],
       body: Math.floor(r3 * 3),
       braking: false,
+      stillMs: 0,
       jitter: r1,
       x: cx(home),
       y: cy(home),
@@ -311,7 +321,7 @@ export class Citizens {
         this.depart(game, a, want);
         continue;
       }
-      this.drive(game, a, dt);
+      this.drive(game, a, dtMs, dt);
     }
   }
 
@@ -357,7 +367,7 @@ export class Citizens {
   }
 
   /** One step along the road: congestion, the car in front, and the brakes. */
-  private drive(game: Game, a: Agent, dt: number): void {
+  private drive(game: Game, a: Agent, dtMs: number, dt: number): void {
     const route = a.route as Route;
     const util = game.metrics.util[a.tile] ?? 0;
     const T = CONFIG.traffic;
@@ -372,7 +382,10 @@ export class Citizens {
     let target = a.topSpeed * factor;
     if (a.drives) {
       const gap = this.gapAhead(a);
-      if (gap < 26) target = Math.min(target, Math.max(0, (gap - 9) * 4));
+      // Stopped for over a second: creep forward regardless of the car in front.
+      // Nothing on these roads is ever allowed to wait for good.
+      if (gap < 26 && a.stillMs < 1100) target = Math.min(target, Math.max(0, (gap - 9) * 4));
+      else if (gap < 26) target = Math.min(target, 14);
     }
     // Slow into the last stretch so arrivals do not stop dead.
     const left = route.len - a.s;
@@ -383,11 +396,17 @@ export class Citizens {
     a.v += Math.max(-accel * dt, Math.min(accel * dt, target - a.v));
     a.v = Math.max(0, a.v);
     a.s += a.v * dt;
+    // Standstill, tracked so a jam that never clears can be spotted.
+    a.stillMs = a.v < 2 ? a.stillMs + dtMs : 0;
+    // A last resort: if something has gone wrong and this one truly cannot
+    // move, let it reach its destination rather than stand in the road all day.
+    if (a.stillMs > 8000) a.s = route.len;
 
     if (a.s >= route.len) {
       a.at = a.dest;
       a.route = null;
       a.v = 0;
+      a.stillMs = 0;
       const t = this.tileOf(a, a.at);
       a.x = cx(t);
       a.y = cy(t);
@@ -413,6 +432,10 @@ export class Citizens {
       if (!list) continue;
       for (const b of list) {
         if (b === a) continue;
+        // Only a car going roughly my way is a car in front of me. Without this,
+        // two cars crossing at a junction each brake for the other and neither
+        // ever moves again.
+        if (b.hx * a.hx + b.hy * a.hy < 0.35) continue;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const along = dx * a.hx + dy * a.hy;
