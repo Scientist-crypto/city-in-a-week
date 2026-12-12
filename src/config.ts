@@ -85,7 +85,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     label: 'Park',
     blurb: 'No income. Lifts happiness within 3 tiles and soaks up floodwater.',
     cost: 420,
-    upkeep: 16,
+    upkeep: 21,
     unlockDay: 1,
     hotkey: '4',
     auraRadius: 3,
@@ -182,13 +182,13 @@ export const CONFIG = {
   money: {
     start: 9000,
     /** Morning grant, indexed by day (1-based). Generous at first, tight by day 5. */
-    grants: [0, 4200, 3600, 3000, 2400, 1800, 1400, 1000],
+    grants: [0, 4200, 3600, 3000, 2300, 1700, 1200, 800],
     refundRate: 0.5,
     /** Tax per resident living in the city, per day. */
     residentTax: 16,
     clearCost: { tree: 120, ruin: 420, grass: 0, water: 0 },
     /** City services: a running cost that grows as the week goes on, so standing still loses. */
-    baseCost: [0, 250, 500, 850, 1250, 1700, 2200, 2700],
+    baseCost: [0, 250, 500, 900, 1400, 2000, 2600, 3200],
   },
 
   traffic: {
@@ -213,12 +213,12 @@ export const CONFIG = {
     /** Homes with a shop in range. */
     shopCoverage: 14,
     /** Homes with a park in range. */
-    parkCoverage: 14,
+    parkCoverage: 12,
     /** Penalty at 100 traffic. */
-    trafficPenalty: 42,
+    trafficPenalty: 50,
     /** Penalty per tile of average commute beyond the free allowance. */
     commuteFree: 6,
-    commutePenaltyPerTile: 1.6,
+    commutePenaltyPerTile: 2,
     /** Penalty per flooded tile in use. */
     floodPenalty: 2.5,
     /** Homes with no road at all. */
@@ -246,11 +246,11 @@ export const CONFIG = {
   score: {
     /** People count for more when they are happy, so a big miserable city scores badly. */
     perResident: 22,
-    happinessFloorShare: 0.45,
-    happinessSwing: 1.1,
+    happinessFloorShare: 0.4,
+    happinessSwing: 1.2,
     money: 0.05,
     /** Squared, so light traffic is forgiven and gridlock is not. */
-    trafficPenalty: 1800,
+    trafficPenalty: 3000,
     survival: 600,
   },
 

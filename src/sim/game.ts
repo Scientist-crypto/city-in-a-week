@@ -420,7 +420,10 @@ export class Game {
         tile.occupancy -= out;
         movedOut += out;
       } else if (tile.occupancy < max) {
-        const inflow = Math.min(max - tile.occupancy, arrivals + this.extraMoveIn);
+        // Bigger homes take bigger households, or a tower would take the whole
+        // week to fill and density would never be worth its price.
+        const forThisHome = Math.ceil((arrivals * max) / 6);
+        const inflow = Math.min(max - tile.occupancy, forThisHome + this.extraMoveIn);
         tile.occupancy += inflow;
         movedIn += inflow;
       }

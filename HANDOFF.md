@@ -104,6 +104,9 @@ the soundscape and the clock in the top bar, so they can never drift apart.
   (the user asked for move-outs rather than idle unhappiness).
 - Happiness drifts 30% of the way to its target each night, so mood eases rather than swings.
 - Move-ins ramp over the week (`CONFIG.population.moveInByDay`): word gets around slowly at first.
+  A home's share of the day's arrivals scales with how many it holds (`arrivals * capacity / 6`), so a
+  tower fills about three times as fast as a house. Without that, density cost the same per head and
+  took the whole week to pay off, and no sane player would ever have built an apartment.
 - Two consecutive days with money below zero, or happiness at 0, ends the run early.
 
 ## Decisions made, and why
@@ -111,7 +114,8 @@ the soundscape and the clock in the top bar, so they can never drift apart.
 - **Fictional setting.** Names come from a seeded word list in `grid.ts` (`cityName`). Nothing references a
   real place. Currency is a plain `$`.
 - **Quick mode (90 s days)** sits on the title screen next to Normal, as asked.
-- **Generous start, tight finish.** `CONFIG.money.grants` falls from 4,800 on day 1 to 1,400 on day 7.
+- **Generous start, tight finish.** `CONFIG.money.grants` falls from 4,200 on day 1 to 800 on day 7, while
+  `CONFIG.money.baseCost` climbs from 250 to 3,200, so the last two days are spent on what already exists.
 - **A home starts with one household** the moment it is built, so it commutes and shows life immediately.
 - **The night report is built from the ledger**, not from hand-written guesses: every line the player reads
   comes from the numbers the sim used that day.
@@ -133,17 +137,40 @@ Touch: tap to place, long-press to bulldoze, one finger drags to paint, two fing
 `tests/balance.test.ts` plays five strategies over five seeds with the auto-player in
 `src/sim/autoplay.ts`. Latest run, averaged:
 
-| strategy | score | happiness | traffic | people | survived |
-|---|---|---|---|---|---|
-| careful | ~2,350 | 72 | 44 | 71 | 5/5 |
-| office-rush | ~2,930 | 65 | 49 | 101 | 5/5 |
-| garden | ~2,140 | 73 | 46 | 67 | 5/5 |
-| sprawl | ~2,370 | 54 | 79 | 120 | 5/5 |
-| careless | ~390 | 16 | 0 | 12 | 2/5 |
+| strategy | score | happiness | traffic | people | money | survived |
+|---|---|---|---|---|---|---|
+| garden | ~2,740 | 73 | 42 | 89 | $3,950 | 5/5 |
+| office-rush | ~2,510 | 59 | 55 | 111 | $4,200 | 5/5 |
+| careful | ~2,370 | 68 | 42 | 81 | $3,960 | 5/5 |
+| sprawl | ~1,680 | 52 | 82 | 127 | $4,980 | 5/5 |
+| careless | ~470 | 20 | 0 | 20 | −$715 | 2/5 |
 
-So: several strategies are viable and score differently, growth without transit wrecks traffic, and a
-careless player usually goes bankrupt. Road capacity was softened from 28 to 34 after this table, because
-a hand-built single-corridor city hit 100 traffic too easily — re-run the table after further tuning.
+The shape that was aimed for, and what the tests now pin down:
+
+- **Several ways to play are worth playing.** Garden, office-rush and careful sit within 1.16× of each
+  other on score and get there differently — a small contented town, a big busy one, or a balance.
+- **Chasing growth costs mood.** Office-rush ends with 30 more people than careful and 9 points less
+  happiness, because jams and long commutes both feed the mood target.
+- **Sprawl is the cautionary tale that still survives.** It finishes with the most people and the most
+  money and scores a third less, because 82 traffic is squared into the score penalty and drags the
+  mood multiplier down with it. Being big is not the same as being good.
+- **Careless usually goes broke**, on three seeds in five.
+
+What was changed to get there (all in `config.ts` unless noted):
+
+- `money.grants` cut on days 4–7 and `money.baseCost` raised, so the late week is tight.
+- `happiness.trafficPenalty` 42 → 50 and `happiness.commutePenaltyPerTile` 1.6 → 2, so a jammed,
+  stretched-out city feels it.
+- `score.trafficPenalty` 1,800 → 3,000 (squared, so light traffic is still forgiven),
+  `score.happinessFloorShare` 0.45 → 0.40 and `score.happinessSwing` 1.1 → 1.2, widening the gap
+  between a happy city and a miserable one.
+- `happiness.parkCoverage` 14 → 12 and park upkeep 16 → 21, because parks were the one cheap answer.
+- Move-ins scale with a home's size (see "Key rules"), which is what makes apartments worth building.
+
+Two findings worth keeping in mind before the next pass. The auto-player builds a dozen bus stops in a
+careful run and that is *correct play* — capping it at one stop per five homes was tried and made the
+policy measurably worse (traffic 42 → 62). And garden leads not because parks are overpowered but
+because mood is a multiplier on everyone: 73 happiness over 89 people beats 59 over 111.
 
 ## The people
 

@@ -24,6 +24,31 @@ describe('balance', () => {
     expect(careful.population).toBeGreaterThan(40);
   });
 
+  it('keeps the sensible strategies in the same league', () => {
+    // Several ways to play the week should be worth playing. A gap much wider
+    // than this means one of them is the only real answer.
+    const sensible = table.filter((t) => t.policy !== 'careless' && t.policy !== 'sprawl');
+    const scores = sensible.map((t) => t.score);
+    expect(Math.max(...scores) / Math.min(...scores)).toBeLessThan(1.35);
+  });
+
+  it('charges for building a big city badly', () => {
+    const careful = table.find((t) => t.policy === 'careful')!;
+    const sprawl = table.find((t) => t.policy === 'sprawl')!;
+    // Sprawl ends the week with the most people and the worst of everything else.
+    expect(sprawl.population).toBeGreaterThan(careful.population);
+    expect(sprawl.traffic).toBeGreaterThan(careful.traffic + 15);
+    expect(sprawl.happiness).toBeLessThan(careful.happiness - 10);
+    expect(sprawl.score).toBeLessThan(careful.score);
+  });
+
+  it('punishes the careless player hardest of all', () => {
+    const careless = table.find((t) => t.policy === 'careless')!;
+    const best = Math.max(...table.map((t) => t.score));
+    expect(careless.score).toBeLessThan(best * 0.4);
+    expect(careless.survived).toBeLessThan(SEEDS.length);
+  });
+
   it('leaves the careless player worse off than the careful one', () => {
     const careful = table.find((t) => t.policy === 'careful')!;
     const careless = table.find((t) => t.policy === 'careless')!;
