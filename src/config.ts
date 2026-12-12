@@ -51,17 +51,17 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     label: 'Road',
     blurb: 'Carries commuters. Every building needs one next door.',
     cost: 90,
-    upkeep: 2,
+    upkeep: 3,
     unlockDay: 1,
     hotkey: '1',
-    capacity: 55,
+    capacity: 34,
   },
   house: {
     kind: 'house',
     label: 'House',
     blurb: 'Five residents. They need a job they can reach and a shop nearby.',
     cost: 650,
-    upkeep: 14,
+    upkeep: 20,
     unlockDay: 1,
     hotkey: '2',
     residents: 5,
@@ -71,7 +71,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     label: 'Shop',
     blurb: 'Steady income, four jobs, and happier homes within 3 tiles.',
     cost: 800,
-    upkeep: 18,
+    upkeep: 24,
     unlockDay: 1,
     hotkey: '3',
     jobs: 4,
@@ -85,7 +85,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     label: 'Park',
     blurb: 'No income. Lifts happiness within 3 tiles and soaks up floodwater.',
     cost: 420,
-    upkeep: 12,
+    upkeep: 16,
     unlockDay: 1,
     hotkey: '4',
     auraRadius: 3,
@@ -97,18 +97,18 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     label: 'Office Park',
     blurb: 'Eighteen jobs and heavy tax income. Floods the roads at rush hour.',
     cost: 2800,
-    upkeep: 70,
+    upkeep: 100,
     unlockDay: 2,
     hotkey: '5',
     jobs: 18,
-    taxPerWorker: 70,
+    taxPerWorker: 62,
   },
   bus: {
     kind: 'bus',
     label: 'Bus Stop',
     blurb: 'Cheap relief. Takes a fifth of the trips off roads within 2 tiles.',
     cost: 480,
-    upkeep: 12,
+    upkeep: 18,
     unlockDay: 2,
     hotkey: '6',
     reliefRadius: 2,
@@ -119,7 +119,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     label: 'Apartment',
     blurb: 'Sixteen residents on one tile. Dense, profitable, and demanding.',
     cost: 2100,
-    upkeep: 46,
+    upkeep: 66,
     unlockDay: 3,
     hotkey: '7',
     residents: 16,
@@ -129,7 +129,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     label: 'Metro Station',
     blurb: 'Expensive. Lifts over half the trips off roads within 4 tiles.',
     cost: 3400,
-    upkeep: 80,
+    upkeep: 115,
     unlockDay: 4,
     hotkey: '8',
     reliefRadius: 4,
@@ -177,13 +177,15 @@ export const CONFIG = {
   phaseShare: { build: 0.72, rush: 0.28 },
 
   money: {
-    start: 12000,
+    start: 9000,
     /** Morning grant, indexed by day (1-based). Generous at first, tight by day 5. */
-    grants: [0, 4800, 4200, 3600, 3000, 2400, 1800, 1400],
+    grants: [0, 4200, 3600, 3000, 2400, 1800, 1400, 1000],
     refundRate: 0.5,
     /** Tax per resident living in the city, per day. */
-    residentTax: 18,
+    residentTax: 16,
     clearCost: { tree: 120, ruin: 420, grass: 0, water: 0 },
+    /** City services: a running cost that grows as the week goes on, so standing still loses. */
+    baseCost: [0, 250, 500, 850, 1250, 1700, 2200, 2700],
   },
 
   traffic: {
@@ -202,7 +204,7 @@ export const CONFIG = {
     start: 60,
     /** How fast happiness moves toward its target each night (0-1). */
     settle: 0.5,
-    base: 52,
+    base: 44,
     /** Full employment is worth this much; mass joblessness costs the same. */
     employment: 26,
     /** Homes with a shop in range. */
@@ -210,7 +212,7 @@ export const CONFIG = {
     /** Homes with a park in range. */
     parkCoverage: 14,
     /** Penalty at 100 traffic. */
-    trafficPenalty: 34,
+    trafficPenalty: 42,
     /** Penalty per tile of average commute beyond the free allowance. */
     commuteFree: 6,
     commutePenaltyPerTile: 1.6,
@@ -235,12 +237,14 @@ export const CONFIG = {
   },
 
   score: {
-    happiness: 90,
-    population: 30,
-    money: 0.08,
-    trafficPenalty: 24,
-    /** Bonus for finishing all 7 days. */
-    survival: 500,
+    /** People count for more when they are happy, so a big miserable city scores badly. */
+    perResident: 22,
+    happinessFloorShare: 0.45,
+    happinessSwing: 1.1,
+    money: 0.05,
+    /** Squared, so light traffic is forgiven and gridlock is not. */
+    trafficPenalty: 1800,
+    survival: 600,
   },
 
   /** Flat, modern palette. Everything drawn with code. */

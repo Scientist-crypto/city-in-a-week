@@ -32,13 +32,17 @@ export interface TrafficResult {
  * the trip-weighted average utilisation: it measures the jam people actually sit in,
  * not the jam on empty back lanes.
  */
-export function computeTraffic(tiles: Tile[], commutes: Commute[]): TrafficResult {
+export function computeTraffic(tiles: Tile[], commutes: Commute[], tripsMult = 1): TrafficResult {
   const load = new Float64Array(TILE_COUNT);
   const util = new Float64Array(TILE_COUNT);
 
   for (const c of commutes) {
     const relief = reliefFactor(tiles, c.home) * reliefFactor(tiles, c.job);
-    c.trips = c.workers * CONFIG.traffic.tripsPerWorker * Math.max(CONFIG.traffic.minReliefFactor, relief);
+    c.trips =
+      c.workers *
+      CONFIG.traffic.tripsPerWorker *
+      Math.max(CONFIG.traffic.minReliefFactor, relief) *
+      tripsMult;
     for (const t of c.path) load[t] += c.trips;
   }
 

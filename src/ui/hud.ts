@@ -166,8 +166,9 @@ export class Hud {
     }
   }
 
+  /** Buildings plus the city services bill: what tonight will cost. */
   private estimateUpkeep(game: Game): number {
-    let sum = 0;
+    let sum = game.baseCostToday;
     for (const t of game.tiles) if (t.building) sum += BUILDINGS[t.building].upkeep;
     return sum;
   }

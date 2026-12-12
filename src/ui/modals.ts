@@ -22,10 +22,12 @@ const cls = (n: number): string => (n > 0 ? 'pos' : n < 0 ? 'neg' : 'muted');
 
 /** Title screen: seed, pace, and the best run so far. */
 export function showStart(
-  defaults: { seed: number; pace: Pace },
+  defaults: { seed: number; pace: Pace; saved?: { day: number; seed: number } | null },
   onStart: (seed: number, pace: Pace) => void,
+  onContinue?: () => void,
 ): void {
   const best = loadBest();
+  const saved = defaults.saved;
   const modal = open(`
     <div class="kicker">Seven days to build a city</div>
     <h2>City in a Week</h2>
@@ -44,10 +46,16 @@ export function showStart(
     </div>
     ${best ? `<div class="best">Best run: <strong>${best.score.toLocaleString()}</strong> — ${best.rating} (seed ${best.seed})</div>` : ''}
     <div class="btn-row">
-      <button class="btn primary" id="startBtn">Start building</button>
+      ${saved ? `<button class="btn primary" id="continueBtn">Continue day ${saved.day}</button>` : ''}
+      <button class="btn ${saved ? '' : 'primary'}" id="startBtn">${saved ? 'New run' : 'Start building'}</button>
       <button class="btn" id="randomBtn">Random seed</button>
     </div>
   `);
+
+  modal.querySelector('#continueBtn')?.addEventListener('click', () => {
+    closeModal();
+    onContinue?.();
+  });
 
   let pace: Pace = defaults.pace;
   modal.querySelectorAll<HTMLElement>('.toggle').forEach((el) => {
@@ -119,13 +127,14 @@ export function showReport(game: Game, onContinue: () => void): void {
     .join('');
 
   const modal = open(`
-    <div class="kicker">Day ${r.day} · Night report</div>
+    <div class="kicker">Day ${r.day} · Night report${r.eventTitle ? ` · ${r.eventTitle}` : ''}</div>
     <h2>${r.net >= 0 ? 'A day in the black' : 'A day in the red'}</h2>
 
     <h3>Money</h3>
     <div class="ledger">
       ${income || '<div class="row"><span>No income yet</span><span class="muted">$0</span></div>'}
-      <div class="row"><span>Upkeep</span><span class="neg">−${moneyText(r.upkeep)}</span></div>
+      <div class="row"><span>Building upkeep</span><span class="neg">−${moneyText(r.buildingUpkeep)}</span></div>
+      <div class="row"><span>City services</span><span class="neg">−${moneyText(r.baseCost)}</span></div>
       <div class="row total"><span>Net for the day</span><span class="${cls(r.net)}">${r.net >= 0 ? '+' : '−'}${moneyText(Math.abs(r.net))}</span></div>
     </div>
 

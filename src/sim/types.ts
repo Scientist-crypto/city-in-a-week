@@ -65,6 +65,8 @@ export interface DayReport {
   eventTitle: string | null;
   income: LedgerEntry[];
   grossIncome: number;
+  buildingUpkeep: number;
+  baseCost: number;
   upkeep: number;
   net: number;
   moneyBefore: number;

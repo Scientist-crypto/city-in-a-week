@@ -4,6 +4,27 @@ import { accessRoads } from './pathfinding';
 import { computeMetrics } from './metrics';
 import { computeFinance, placeCost, refundFor, type EconomyMods } from './economy';
 import { happinessTarget, settleHappiness } from './happiness';
+import { applyEvent, pickEvent } from './events';
+import { EVENTS } from '../data/events';
+import { Rng } from './rng';
+
+/** One tile, flattened: terrain, building, occupancy, day built. */
+export type TileSave = [Tile['terrain'], string, number, number];
+
+export interface SaveData {
+  v: 1;
+  seed: number;
+  pace: Pace;
+  day: number;
+  dayTick: number;
+  phase: Phase;
+  money: number;
+  happiness: number;
+  redDays: number;
+  usedEvents: string[];
+  eventId: string | null;
+  tiles: TileSave[];
+}
 import type { CityMetrics, DayReport, Phase, Tile } from './types';
 
 export interface GameOptions {
@@ -41,12 +62,18 @@ export class Game {
   report: DayReport | null = null;
   endReason: EndReason | null = null;
 
-  /** Today's event effects (set by the event system in M5). */
+  /** Today's event and everything it changes. */
   mods: EconomyMods = {};
   eventTitle: string | null = null;
   eventLine: string | null = null;
+  eventId: string | null = null;
   /** Road tiles closed for the day. */
   blocked = new Set<number>();
+  tripsMult = 1;
+  happinessDelta = 0;
+  extraMoveIn = 0;
+  private usedEvents = new Set<string>();
+  private eventRng: Rng;
 
   /** Bumped whenever the map changes, so the renderer can refresh caches. */
   version = 0;
@@ -60,7 +87,25 @@ export class Game {
     this.money = CONFIG.money.start;
     this.happiness = CONFIG.happiness.start;
     this.metrics = computeMetrics(this.tiles);
+    this.eventRng = new Rng(opts.seed ^ 0x5bf03635);
+    this.rollEvent();
     this.applyGrant();
+  }
+
+  /** Draw the day's card and apply its effects. One card per day, no repeats. */
+  private rollEvent(): void {
+    const def = pickEvent(this.eventRng, this.day, this.usedEvents);
+    this.usedEvents.add(def.id);
+    const fx = applyEvent(def, this.tiles, this.eventRng);
+    this.eventId = def.id;
+    this.eventTitle = def.title;
+    this.eventLine = def.line;
+    this.mods = fx.mods;
+    this.blocked = fx.blocked;
+    this.tripsMult = fx.tripsMult;
+    this.happinessDelta = fx.happinessDelta;
+    this.extraMoveIn = fx.extraMoveIn;
+    this.touch();
   }
 
   // ---------------------------------------------------------------- building
@@ -150,6 +195,16 @@ export class Game {
     return this.ticksThisDay - this.buildTicks;
   }
 
+  /** True while the day's clock is running. */
+  isPlaying(): boolean {
+    return this.phase === 'build' || this.phase === 'rush';
+  }
+
+  /** True once the run is over, however it ended. */
+  isOver(): boolean {
+    return this.phase === 'over';
+  }
+
   /** 0-1 progress through the current timed phase. */
   get phaseProgress(): number {
     if (this.phase === 'build') return this.dayTick / this.buildTicks;
@@ -192,6 +247,7 @@ export class Game {
         this.phase = 'morning';
         this.report = null;
         this.clearDailyEffects();
+        this.rollEvent();
         this.applyGrant();
       }
     }
@@ -209,13 +265,17 @@ export class Game {
     this.mods = {};
     this.eventTitle = null;
     this.eventLine = null;
+    this.eventId = null;
     this.blocked.clear();
+    this.tripsMult = 1;
+    this.happinessDelta = 0;
+    this.extraMoveIn = 0;
     for (const t of this.tiles) t.flooded = false;
     this.touch();
   }
 
   refreshMetrics(): void {
-    this.metrics = computeMetrics(this.tiles, this.blocked);
+    this.metrics = computeMetrics(this.tiles, this.blocked, this.tripsMult);
     this.traffic = this.metrics.traffic;
     this.dirty = false;
   }
@@ -230,10 +290,11 @@ export class Game {
     const populationBefore = m.population;
     const trafficBefore = this.traffic;
 
-    const finance = computeFinance(this.tiles, m, this.mods);
+    const finance = computeFinance(this.tiles, m, this.mods, this.baseCostToday);
     this.money += finance.net;
 
-    const { target } = happinessTarget(m);
+    const base = happinessTarget(m).target;
+    const target = Math.max(0, Math.min(100, base + this.happinessDelta));
     this.happiness = settleHappiness(this.happiness, target);
 
     const { movedIn, movedOut } = this.movePeople(m);
@@ -246,6 +307,8 @@ export class Game {
       eventTitle: this.eventTitle,
       income: finance.income,
       grossIncome: finance.grossIncome,
+      buildingUpkeep: finance.buildingUpkeep,
+      baseCost: finance.baseCost,
       upkeep: finance.upkeep,
       net: finance.net,
       moneyBefore,
@@ -299,7 +362,10 @@ export class Game {
         tile.occupancy -= out;
         movedOut += out;
       } else if (tile.occupancy < max) {
-        const inflow = Math.min(max - tile.occupancy, CONFIG.population.moveInPerDay);
+        const inflow = Math.min(
+          max - tile.occupancy,
+          CONFIG.population.moveInPerDay + this.extraMoveIn,
+        );
         tile.occupancy += inflow;
         movedIn += inflow;
       }
@@ -361,15 +427,75 @@ export class Game {
     return notes;
   }
 
+  // ------------------------------------------------------------- save / load
+
+  /** A compact snapshot of the run, small enough for localStorage. */
+  toSave(): SaveData {
+    return {
+      v: 1,
+      seed: this.seed,
+      pace: this.pace,
+      day: this.day,
+      dayTick: this.dayTick,
+      phase: this.phase === 'over' ? 'over' : this.phase,
+      money: this.money,
+      happiness: this.happiness,
+      redDays: this.redDays,
+      usedEvents: [...this.usedEvents],
+      eventId: this.eventId,
+      tiles: this.tiles.map((t) => [t.terrain, t.building ?? '', t.occupancy, t.builtOnDay] as TileSave),
+    };
+  }
+
+  static fromSave(data: SaveData): Game {
+    const game = new Game({ seed: data.seed, pace: data.pace });
+    game.day = data.day;
+    game.dayTick = data.dayTick;
+    game.phase = data.phase;
+    game.money = data.money;
+    game.happiness = data.happiness;
+    game.redDays = data.redDays;
+    game.usedEvents = new Set(data.usedEvents);
+    data.tiles.forEach(([terrain, building, occupancy, builtOnDay], i) => {
+      const t = game.tiles[i];
+      t.terrain = terrain;
+      t.building = building === '' ? null : (building as BuildingKind);
+      t.occupancy = occupancy;
+      t.builtOnDay = builtOnDay;
+    });
+    // Replay the day's card so its effects match what the player was looking at.
+    const def = EVENTS.find((e) => e.id === data.eventId);
+    if (def) {
+      const fx = applyEvent(def, game.tiles, game.eventRng);
+      game.eventId = def.id;
+      game.eventTitle = def.title;
+      game.eventLine = def.line;
+      game.mods = fx.mods;
+      game.blocked = fx.blocked;
+      game.tripsMult = fx.tripsMult;
+      game.happinessDelta = fx.happinessDelta;
+      game.extraMoveIn = fx.extraMoveIn;
+    }
+    game.touch();
+    game.refreshMetrics();
+    return game;
+  }
+
   // ------------------------------------------------------------------ score
+
+  /** Today's city services bill. */
+  get baseCostToday(): number {
+    const costs = CONFIG.money.baseCost;
+    return costs[this.day] ?? costs[costs.length - 1];
+  }
 
   get score(): number {
     const s = CONFIG.score;
+    const mood = s.happinessFloorShare + (s.happinessSwing * this.happiness) / 100;
     const base =
-      (this.happiness / 100) * s.happiness * 10 +
-      this.metrics.population * s.population +
+      this.metrics.population * mood * s.perResident +
       Math.max(0, this.money) * s.money -
-      (this.traffic / 100) * s.trafficPenalty * 10;
+      (this.traffic / 100) ** 2 * s.trafficPenalty;
     const survived = this.endReason === 'finished' ? s.survival : 0;
     return Math.max(0, Math.round(base + survived));
   }

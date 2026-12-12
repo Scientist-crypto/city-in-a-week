@@ -6,6 +6,7 @@ import { Camera } from './render/camera';
 import { Effects } from './render/effects';
 import { Movers } from './render/vehicles';
 import { drawBuildings, drawCursor, drawDayNight, drawRoads, drawTerrain, type DrawState } from './render/draw';
+import { clearRun, loadRun, peekRun, saveRun } from './sim/save';
 import { Hud, type Tool } from './ui/hud';
 import { closeModal, showEnd, showMorning, showReport, showStart } from './ui/modals';
 
@@ -24,6 +25,7 @@ let hover: number | null = null;
 let nightK = 0.1;
 let lastPhase = '';
 let now = performance.now();
+let lastSaveAt = 0;
 
 // ----------------------------------------------------------------- canvas fit
 
@@ -325,14 +327,11 @@ function phaseWatch(): void {
     audio.play('dayEnd');
     showReport(game, () => game.advance());
   } else if (game.phase === 'over') {
+    clearRun();
     audio.play(game.endReason === 'finished' ? 'win' : 'warn');
     showEnd(game, (sameSeed) => {
-      if (sameSeed) {
-        startGame(game.seed, game.pace);
-      } else {
-        started = false;
-        showStart({ seed: Math.floor(Math.random() * 1_000_000), pace: game.pace }, startGame);
-      }
+      if (sameSeed) startGame(game.seed, game.pace);
+      else titleScreen();
     });
   } else if (game.phase === 'rush') {
     hud.toast('Rush hour — watch the roads');
@@ -367,6 +366,10 @@ function frame(t: number): void {
 
   phaseWatch();
   keyboardPan(dt);
+  if (started && t - lastSaveAt > 4000) {
+    lastSaveAt = t;
+    saveRun(game);
+  }
   camera.update();
   effects.update(dt);
   movers.sync(game);
@@ -421,8 +424,46 @@ const muteBtn = document.getElementById('muteBtn') as HTMLElement;
 muteBtn.textContent = audio.muted ? '🔇' : '♪';
 muteBtn.classList.toggle('on', !audio.muted);
 
+/** Pick up where the player left off, if a run is saved. */
+function resumeSavedRun(): void {
+  const loaded = loadRun();
+  if (!loaded) return;
+  game = loaded;
+  built = new Map();
+  started = true;
+  lastPhase = game.phase;
+  camera.fit();
+  hud.setTool('road');
+  movers.sync(game);
+  hud.toast(`Picked up on day ${game.day}`);
+}
+
+function titleScreen(): void {
+  started = false;
+  const saved = peekRun();
+  showStart(
+    {
+      seed: saved?.seed ?? Math.floor(Math.random() * 1_000_000),
+      pace: saved?.pace ?? 'normal',
+      saved: saved ? { day: saved.day, seed: saved.seed } : null,
+    },
+    (seed, pace) => {
+      clearRun();
+      startGame(seed, pace);
+    },
+    resumeSavedRun,
+  );
+}
+
+window.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && started) saveRun(game);
+});
+window.addEventListener('pagehide', () => {
+  if (started) saveRun(game);
+});
+
 closeModal();
-showStart({ seed: Math.floor(Math.random() * 1_000_000), pace: 'normal' }, startGame);
+titleScreen();
 requestAnimationFrame(frame);
 
 // Tell the player what the keys do, once the first city is up.

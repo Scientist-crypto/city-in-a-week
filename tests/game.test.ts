@@ -137,10 +137,12 @@ describe('the day cycle', () => {
 
   it('ends the run after two days in the red', () => {
     const game = fresh();
+    game.mods = {}; // ignore whatever card the day drew
     game.money = -1;
     runDay(game);
     expect(game.redDays).toBe(1);
     game.advance();
+    game.mods = {};
     game.money = -1;
     runDay(game);
     expect(game.phase).toBe('over');

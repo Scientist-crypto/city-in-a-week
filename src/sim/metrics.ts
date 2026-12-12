@@ -17,9 +17,9 @@ export function coveredBy(tiles: Tile[], i: number, kinds: readonly string[]): b
 }
 
 /** Everything the UI, the economy and the happiness model need, in one pass. */
-export function computeMetrics(tiles: Tile[], blocked?: Set<number>): CityMetrics {
+export function computeMetrics(tiles: Tile[], blocked?: Set<number>, tripsMult = 1): CityMetrics {
   const assign = assignJobs(tiles, blocked);
-  const traffic = computeTraffic(tiles, assign.commutes);
+  const traffic = computeTraffic(tiles, assign.commutes, tripsMult);
 
   let population = 0;
   let capacity = 0;
