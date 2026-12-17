@@ -33,6 +33,7 @@ Tests: `npm test` (Vitest). Typecheck: `npm run typecheck`.
 | Calm, lived-in city | **done** | in-game clock, daily routines, ambience, city diary, Calm pace |
 | Hand-drawn art pass | **done** | one palette, painterly ground, distinct silhouettes, lane traffic, restyled HUD |
 | Full crafted art pass | **done** | inked everything, baked sprites, eight real variants per building, sun-swung shadows, a light pass over the night, paper-and-ink HUD |
+| Drawn furniture | **done** | every panel's edge generated as SVG, drawn icons, cover art on the title and end cards, ruled ledgers, a phone header that fits |
 
 ## Next steps, if the work continues
 
@@ -83,6 +84,8 @@ src/
     ambience.ts      birds, chimney smoke, the one breeze the whole map sways in
     effects.ts       floating text, puffs, screen shake
   ui/
+    paper.ts         hand-drawn edges for the panels, and the little drawn icons
+    masthead.ts      the street the title and end cards draw of themselves
     hud.ts           top bar, build menu, tile tooltips, toasts
     modals.ts        title screen, morning card, night report, end screen
 tests/               pathfinding, traffic, traffic-flow, economy, happiness, events, world,
@@ -293,10 +296,35 @@ an earlier version only parsed hex and silently painted black plates under half 
 
 ### The furniture
 
-`src/styles.css` is the same hand: cream paper with a fibre texture made of two crossed repeating
-gradients, warm ink borders, every box with four different corner radii, and hard offset shadows
-(`3px 4px 0`) instead of soft modern blur. Build cards are stickers pinned on slightly crooked;
-buttons press down into their own shadow. The figures still tween toward their values.
+Everything outside the map is drawn by the same hand, and for the same reason: a panel with a CSS
+border and a rounded corner is the one thing on the screen that could have come from anywhere.
+
+`src/ui/paper.ts` is where that happens. `paperize(el)` measures an element and writes an SVG of its
+exact box into its own background — the wandering outline, the paper fill, the fibres and the hard
+shadow, all in one drawn line, with the shadow being the same wandering line printed again
+underneath. A `ResizeObserver` redraws it when the element changes shape, and it skips a redraw when
+the size has not actually changed, because an outline that is regenerated every frame shimmers,
+which is the opposite of looking drawn. The wobble is seeded from the element, so a panel keeps its
+own shape across a session. `.inked` in the stylesheet exists only to get the CSS box out of the
+way: `border: none`, `box-shadow: none`, transparent background.
+
+Paperized: the top bar and build bar (as torn strips, which use a shorter sample step and a varying
+amplitude), the four stat boxes, every build card, the tooltip, the diary, the round buttons, every
+modal, and inside them the ledgers, the delta boxes, the notes, the seed field and every button.
+Primary buttons take their colour as the drawn fill rather than a CSS background.
+
+`inkIcon()` draws the pause, play, sound, mute, zoom and fit glyphs. They used to be characters from
+the font — `❚❚`, `♪`, `🔇` — which is both the one place a system typeface shows through and a
+reliable way to render nothing at all on some machines.
+
+`src/ui/masthead.ts` draws the cover art: a short street painted with the game's own building
+sprites, under a sun, some clouds and a few birds. The title card gets a stock row of it; the end
+card gets **the player's own buildings**, in the proportions they actually built, shuffled along the
+street deterministically from the seed. The ledger in the night report is ruled lines with a total
+ruled off above it, rather than a stack of little boxes, because that is what a ledger is.
+
+On a phone the top strip becomes two rows — name and clock above, the figures below, scrolling
+sideways if they must — since four figures, a name and a clock do not fit across 375px.
 
 ### Checking it
 

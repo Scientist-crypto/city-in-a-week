@@ -31,6 +31,18 @@
 
 * { box-sizing: border-box; }
 
+/*
+ * A panel whose edge is drawn rather than specified. paperize() puts an SVG of
+ * the element's exact box into its background — outline, fill, fibre and
+ * shadow all in one drawn line — so the CSS box underneath has to get out of
+ * the way completely.
+ */
+.inked {
+  border: none !important;
+  box-shadow: none !important;
+  background-color: transparent !important;
+}
+
 html, body {
   margin: 0;
   height: 100%;
@@ -113,11 +125,7 @@ html, body {
   border: 1.5px solid var(--ink-faint);
   transition: border-color 0.3s, background 0.3s, transform 0.3s;
 }
-.stat.flash {
-  border-color: var(--ink);
-  background: #fffaec;
-  transform: translateY(-2px) rotate(-0.5deg);
-}
+.stat.flash { transform: translateY(-2px) rotate(-0.5deg); filter: brightness(1.06); }
 .stat-label {
   font-size: 9.5px;
   text-transform: uppercase;
@@ -215,7 +223,9 @@ html, body {
 }
 .icon-btn:hover { background: #fffaec; transform: translate(-1px, -1px); box-shadow: 3px 4px 0 rgba(51, 40, 31, 0.85); }
 .icon-btn:active { transform: translate(1px, 2px); box-shadow: 1px 1px 0 rgba(51, 40, 31, 0.8); }
-.icon-btn.on { background: var(--accent); color: #fff6e6; }
+.icon-btn svg { width: 19px; height: 19px; display: block; }
+.icon-btn.on svg path, .icon-btn.on svg ellipse { stroke: var(--accent-ink); }
+.icon-btn.on { filter: sepia(0.25) saturate(1.3); }
 
 #sideControls {
   position: absolute;
@@ -266,11 +276,13 @@ html, body {
 .build-card::after {
   content: '';
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
+  top: 5px;
+  left: 11px;
+  right: 11px;
+  height: 3px;
+  border-radius: 3px;
   background: var(--tint, var(--accent));
+  opacity: 0.85;
 }
 .build-card:hover {
   transform: translateY(-4px) rotate(-1deg);
@@ -339,6 +351,7 @@ html, body {
   width: min(560px, 94vw);
   max-height: 88vh;
   overflow-y: auto;
+  scrollbar-width: none;
   background:
     repeating-linear-gradient(118deg, rgba(51, 40, 31, 0.025) 0 2px, transparent 2px 6px),
     linear-gradient(170deg, var(--paper) 0%, var(--paper-warm) 100%);
@@ -348,6 +361,7 @@ html, body {
   padding: 25px 27px;
   animation: pop 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
+.modal::-webkit-scrollbar { display: none; }
 @keyframes pop { from { opacity: 0; transform: translateY(14px) scale(0.97) rotate(-0.6deg); } }
 
 .modal.title-card {
@@ -357,6 +371,14 @@ html, body {
     repeating-linear-gradient(118deg, rgba(51, 40, 31, 0.025) 0 2px, transparent 2px 6px),
     linear-gradient(170deg, var(--paper) 0%, var(--paper-warm) 100%);
 }
+.masthead {
+  margin: -6px 0 14px;
+  line-height: 0;
+  /* The drawing sits a touch crooked on the card, like a pasted-in picture. */
+  transform: rotate(-0.45deg);
+}
+.masthead canvas { display: block; width: 100%; }
+
 .modal .kicker {
   font-size: 10.5px;
   letter-spacing: 0.14em;
@@ -372,23 +394,37 @@ html, body {
   letter-spacing: 0.11em;
   color: var(--muted);
   font-weight: 800;
-  padding-bottom: 5px;
-  border-bottom: 1.5px solid var(--ink-faint);
+  padding-bottom: 9px;
 }
 .modal p { color: #4e4134; line-height: 1.58; margin: 6px 0; }
 .modal .lede { font-size: 15px; }
 
-.ledger { display: flex; flex-direction: column; gap: 4px; font-variant-numeric: tabular-nums; }
+/* A ledger is ruled lines, not a stack of little boxes. */
+.ledger {
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 13px 6px;
+  margin-top: 4px;
+}
 .ledger .row {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
   font-size: 13.5px;
-  padding: 5px 9px;
-  border-radius: 7px 5px 8px 6px;
-  background: rgba(255, 252, 240, 0.8);
-  border: 1.2px solid var(--ink-faint);
+  padding: 7px 2px 6px;
+  border-bottom: 1px dashed rgba(51, 40, 31, 0.26);
 }
-.ledger .row.total { background: #f2e3c0; border-color: var(--ink-soft); font-weight: 800; }
+.ledger .row:last-child { border-bottom: none; }
+/* The total is ruled off above, the way a column is added up. */
+.ledger .row.total {
+  margin-top: 3px;
+  padding-top: 9px;
+  font-weight: 800;
+  border-top: 2px solid var(--ink-soft);
+  border-bottom: none;
+}
 .pos { color: var(--happy); font-weight: 700; }
 .neg { color: var(--traffic); font-weight: 700; }
 
@@ -406,14 +442,23 @@ html, body {
 
 .notes { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 7px; }
 .notes li {
+  position: relative;
   font-size: 13.5px;
   line-height: 1.5;
-  padding: 9px 12px;
-  border-radius: 9px 7px 10px 6px;
-  background: rgba(255, 249, 232, 0.9);
-  border: 1.5px solid var(--ink-faint);
-  border-left: 4px solid var(--accent);
+  padding: 10px 13px 11px 20px;
   color: #4e4134;
+}
+/* A pen mark in the margin, the way you tick off a line you have read. */
+.notes li::before {
+  content: '';
+  position: absolute;
+  left: 9px;
+  top: 13px;
+  bottom: 13px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+  opacity: 0.75;
 }
 
 .btn-row { display: flex; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
@@ -433,8 +478,8 @@ html, body {
 }
 .btn:hover { background: #fffaec; transform: translate(-1px, -1px); box-shadow: 4px 5px 0 rgba(51, 40, 31, 0.85); }
 .btn:active { transform: translate(2px, 3px); box-shadow: 1px 1px 0 rgba(51, 40, 31, 0.8); }
-.btn.primary { background: var(--accent); color: #fff6e6; }
-.btn.primary:hover { background: #c4663f; }
+.btn.primary { color: #fff6e6; }
+.btn.primary:hover { filter: brightness(1.08); }
 
 .field { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
 .field label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.11em; color: var(--muted); font-weight: 800; }
@@ -453,20 +498,38 @@ html, body {
 .toggle {
   flex: 1;
   font: inherit;
-  font-size: 13px;
-  font-weight: 650;
-  padding: 10px;
-  border-radius: 10px 8px 11px 7px;
-  border: 2px solid var(--ink-faint);
-  background: rgba(255, 252, 240, 0.8);
+  font-size: 13.5px;
+  font-weight: 750;
+  padding: 9px 8px 10px;
+  border: none;
+  background: none;
   color: var(--ink);
   cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+  transition: transform 0.12s;
 }
-.toggle.on { background: #ffeec8; border-color: var(--ink); box-shadow: 2px 3px 0 rgba(51, 40, 31, 0.6); }
+.toggle small { font-size: 10px; font-weight: 600; color: var(--muted); letter-spacing: 0.01em; }
+.toggle:hover { transform: translate(-1px, -1px); }
+.toggle.on { color: var(--accent-ink); }
+.toggle.on small { color: var(--accent-ink); opacity: 0.8; }
+/* The chosen pace is ticked, not just shaded — a mark made rather than a state. */
+.toggle.on::after {
+  content: '✓';
+  position: absolute;
+  top: 2px;
+  right: 7px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--accent);
+}
+.toggle { position: relative; }
 
 .score-big { font-size: 48px; font-weight: 800; letter-spacing: -0.035em; line-height: 1; margin: 4px 0 2px; }
 .rating { font-size: 19px; font-weight: 800; color: var(--accent-ink); }
-.best { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+.best { font-size: 12.5px; color: var(--muted); margin-top: 12px; padding: 8px 13px 9px; }
 
 /* ------------------------------------------------------------------ toasts */
 
@@ -505,6 +568,39 @@ html, body {
   .brand { min-width: 110px; }
   .city-name { font-size: 15px; }
   .build-card { width: 80px; }
+}
+
+/*
+ * On a phone the strip cannot hold the name, four figures and the clock in one
+ * line, so it becomes two: who and when along the top, the figures beneath,
+ * scrolling sideways if they must.
+ */
+@media (max-width: 700px) {
+  #topbar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas: 'brand clock' 'stats stats';
+    gap: 7px 10px;
+    padding: 8px 11px 10px;
+  }
+  .brand { grid-area: brand; min-width: 0; }
+  .clock { grid-area: clock; min-width: 0; align-items: flex-end; }
+  .stats {
+    grid-area: stats;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .stats::-webkit-scrollbar { display: none; }
+  .stat { flex: 0 0 auto; min-width: 76px; max-width: none; }
+  .stat-sub { display: none; }
+  .day-line { gap: 6px; }
+  .day-label { font-size: 13px; }
+  .phase-pill { font-size: 8.5px; padding: 2px 7px; }
+  .day-progress { display: none; }
+  #diary { bottom: 164px; font-size: 12.5px; padding: 8px 14px; }
+  #sideControls { bottom: 168px; }
 }
 
 @media (max-height: 560px) {

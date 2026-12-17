@@ -3,6 +3,8 @@ import { drawBuilding } from '../render/draw';
 import { roadBand } from '../sim/traffic';
 import { tileDist } from '../sim/grid';
 import type { Game } from '../sim/game';
+import { paperize } from './paper';
+import { ink, INK, inkBlob, alpha } from '../render/ink';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -22,7 +24,20 @@ export class Hud {
 
   constructor() {
     this.buildMenu();
-    $('zoomIn');
+    // Every panel gets a drawn edge rather than a CSS rectangle. The top bar
+    // is a torn strip of paper; the rest are cards.
+    paperize($('topbar'), { seed: 11, edge: 'torn', rough: 1.5, line: 2.1, shadow: 4 });
+    paperize($('buildbar'), { seed: 29, edge: 'torn', rough: 1.4, line: 2.1, shadow: 4 });
+    paperize($('tooltip'), { seed: 47, rough: 1.1, line: 1.9, shadow: 3 });
+    paperize($('diary'), { seed: 63, edge: 'torn', rough: 1.6, line: 1.8, shadow: 3, fill: 'deep' });
+    // The four figures sit in their own ruled boxes on the strip.
+    document.querySelectorAll<HTMLElement>('.stat').forEach((el, i) => {
+      paperize(el, { seed: 300 + i * 191, rough: 0.8, line: 1.5, shadow: 0, fill: 'deep', fibre: false });
+    });
+    for (const id of ['zoomIn', 'zoomOut', 'zoomFit', 'pauseBtn', 'muteBtn']) {
+      const el = document.getElementById(id);
+      if (el) paperize(el, { seed: id.length * 97 + id.charCodeAt(0), rough: 0.9, line: 1.8, shadow: 2.4, fibre: false });
+    }
   }
 
   // ------------------------------------------------------------- build menu
@@ -67,6 +82,17 @@ export class Hud {
         card.append(lock);
       }
 
+      // Each card is its own piece of card stock, with its own wobble and a
+      // wash of the building's colour.
+      paperize(card, {
+        seed: kind.length * 311 + kind.charCodeAt(0) * 17,
+        rough: 1.1,
+        line: 2,
+        shadow: 3,
+        tint: CONFIG.colors[kind],
+        wash: 0.14,
+      });
+
       card.addEventListener('click', () => this.setTool(kind, true));
       card.addEventListener('pointerenter', () => this.showCardTip(card, kind));
       card.addEventListener('pointerleave', () => this.hideTooltip());
@@ -80,20 +106,8 @@ export class Hud {
     erase.innerHTML =
       '<canvas width="80" height="80"></canvas><div class="card-name">Bulldoze</div><div class="card-cost">+50% back</div><div class="card-key">X</div>';
     const ec = erase.querySelector('canvas')?.getContext('2d');
-    if (ec) {
-      ec.fillStyle = '#ff6a5e';
-      ec.beginPath();
-      ec.arc(40, 36, 22, 0, Math.PI * 2);
-      ec.fill();
-      ec.strokeStyle = '#fff';
-      ec.lineWidth = 7;
-      ec.beginPath();
-      ec.moveTo(28, 24);
-      ec.lineTo(52, 48);
-      ec.moveTo(52, 24);
-      ec.lineTo(28, 48);
-      ec.stroke();
-    }
+    if (ec) drawWreckingBall(ec);
+    paperize(erase, { seed: 7731, rough: 1.1, line: 2, shadow: 3, tint: '#c2503c', wash: 0.14 });
     erase.addEventListener('click', () => this.setTool('erase', true));
     bar.append(erase);
     this.cards.set('erase', erase);
@@ -381,4 +395,54 @@ function phaseLabel(game: Game): string {
     default:
       return 'Over';
   }
+}
+
+
+/**
+ * The bulldoze icon: a wrecking ball on its chain, swung at a half-fallen
+ * wall. Drawn with the same pen as the city, because a flat red disc with a
+ * white cross in it is the one thing on screen that could have come from
+ * anywhere.
+ */
+function drawWreckingBall(g: CanvasRenderingContext2D): void {
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+
+  // The wall, mid-collapse: three courses, the top one coming apart.
+  const brick = '#b4705a';
+  ink(g, [[14, 64], [40, 64], [40, 44], [14, 44]], 9001, { fill: brick, lw: 1.8, amp: 0.8 });
+  g.strokeStyle = alpha(INK, 0.45);
+  g.lineWidth = 1.4;
+  for (let i = 1; i < 3; i++) {
+    g.beginPath();
+    g.moveTo(14, 44 + i * 6.6);
+    g.lineTo(40, 44 + i * 6.6);
+    g.stroke();
+  }
+  // Bricks knocked loose, tumbling off the top.
+  ink(g, [[42, 40], [51, 37], [53, 43], [44, 46]], 9002, { fill: brick, lw: 1.5, amp: 0.6 });
+  ink(g, [[20, 33], [29, 31], [30, 37], [21, 39]], 9003, { fill: brick, lw: 1.5, amp: 0.6 });
+
+  // Dust, in little puffs.
+  for (let i = 0; i < 3; i++) {
+    inkBlob(g, 18 + i * 9, 68 - i * 2, 5 - i * 0.6, 3.4 - i * 0.4, 9100 + i, {
+      fill: 'rgba(216,206,182,0.9)',
+      ink: alpha(INK, 0.3),
+      lw: 1.1,
+    });
+  }
+
+  // The chain, then the ball.
+  g.strokeStyle = INK;
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(63, 8);
+  g.quadraticCurveTo(61, 20, 57, 29);
+  g.stroke();
+  inkBlob(g, 54, 38, 11, 11, 9200, { fill: '#6f6a63', lw: 2 });
+  // A highlight on the ball, so it reads as iron rather than a circle.
+  g.fillStyle = 'rgba(255,255,255,0.3)';
+  g.beginPath();
+  g.ellipse(50, 34, 3.4, 2.4, -0.5, 0, Math.PI * 2);
+  g.fill();
 }

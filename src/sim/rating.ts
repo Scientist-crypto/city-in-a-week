@@ -1,4 +1,4 @@
-import { BUILDINGS } from '../config';
+import { BUILDINGS, type BuildingKind } from '../config';
 import { TILE_COUNT } from './grid';
 import type { Game } from './game';
 
@@ -79,13 +79,17 @@ export function saveBest(run: BestRun): boolean {
 }
 
 /** Count of each building kind, for the end screen. */
-export function buildingCounts(game: Game): { label: string; count: number }[] {
+export function buildingCounts(game: Game): { kind: BuildingKind; label: string; count: number }[] {
   const counts = new Map<string, number>();
   for (let i = 0; i < TILE_COUNT; i++) {
     const k = game.tiles[i].building;
     if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
   }
   return [...counts]
-    .map(([k, count]) => ({ label: BUILDINGS[k as keyof typeof BUILDINGS].label, count }))
+    .map(([k, count]) => ({
+      kind: k as BuildingKind,
+      label: BUILDINGS[k as keyof typeof BUILDINGS].label,
+      count,
+    }))
     .sort((a, b) => b.count - a.count);
 }

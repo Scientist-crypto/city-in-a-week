@@ -1,6 +1,8 @@
-import { BUILDINGS, BUILD_ORDER, CONFIG, moneyText, type Pace } from '../config';
+import { BUILDINGS, BUILD_ORDER, CONFIG, moneyText, type BuildingKind, type Pace } from '../config';
 import type { Game } from '../sim/game';
 import { buildingCounts, loadBest, rateCity, saveBest } from '../sim/rating';
+import { paperize, ruleHeadings } from './paper';
+import { drawMasthead } from './masthead';
 
 const layer = () => document.getElementById('modalLayer') as HTMLElement;
 
@@ -14,7 +16,44 @@ function open(html: string, extraClass = ''): HTMLElement {
   const l = layer();
   l.innerHTML = `<div class="modal ${extraClass}">${html}</div>`;
   l.classList.add('show');
-  return l.querySelector('.modal') as HTMLElement;
+  const modal = l.querySelector('.modal') as HTMLElement;
+  // Drawn edges, not CSS boxes: the card, every ledger on it, and a pen rule
+  // under each heading.
+  paperize(modal, { seed: hashOf(extraClass + html.length), rough: 1.5, line: 2.3, shadow: 5 });
+  modal.querySelectorAll<HTMLElement>('.ledger, .delta, .best, .field input, .notes li').forEach((el, i) => {
+    paperize(el, {
+      seed: 900 + i * 131,
+      rough: 0.9,
+      line: 1.6,
+      shadow: el.classList.contains('delta') ? 2.2 : 0,
+      fill: 'deep',
+      fibre: false,
+    });
+  });
+  // Buttons are drawn too: a button that is a rounded rectangle with a
+  // gradient on it is the most anonymous thing an interface can own.
+  modal.querySelectorAll<HTMLElement>('.btn, .toggle').forEach((el, i) => {
+    const primary = el.classList.contains('primary');
+    paperize(el, {
+      seed: 1700 + i * 217,
+      rough: 1.1,
+      line: 2,
+      shadow: 3,
+      fibre: !primary,
+      fill: primary ? 'tint' : 'paper',
+      tint: primary ? '#b05a3a' : '',
+    });
+  });
+  requestAnimationFrame(() => ruleHeadings(modal));
+  return modal;
+}
+
+/** A seed from anything, so a card's wobble is its own. */
+function hashOf(v: string | number): number {
+  const s = String(v);
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
 }
 
 const sign = (n: number): string => (n > 0 ? `+${Math.round(n)}` : String(Math.round(n)));
@@ -30,31 +69,49 @@ export function showStart(
   const saved = defaults.saved;
   const modal = open(
     `
-    <div class="kicker">Seven days to build a city</div>
+    <div class="masthead" id="masthead"></div>
+    <div class="kicker">Seven mornings, seven nights</div>
     <h2>City in a Week</h2>
-    <p class="lede">You have seven days and a tight budget. Lay roads, raise homes, bring in work,
-    and keep the place liveable. Every fix strains something else.</p>
+    <p class="lede">A field, a small grant, and seven days. Lay the roads, raise the homes, find
+    people work and somewhere to buy their milk. Nothing here is free, and every fix pulls on
+    something else.</p>
     <h3>How a day goes</h3>
-    <p><strong>Morning</strong> brings money. <strong>Build</strong> is yours to spend it.
-    <strong>Rush hour</strong> shows you what you really built. <strong>Night</strong> tells you why the numbers moved.</p>
+    <p><strong>Morning</strong> hands you money and the day's news. <strong>Build</strong> is yours
+    to spend it. <strong>Rush hour</strong> is the town telling you what you actually built.
+    <strong>Night</strong> adds it up, and the city writes a line about the day it just had.</p>
     <div class="field">
-      <label for="seedInput">Seed — same seed, same map</label>
+      <label for="seedInput">Seed — the same number draws the same valley</label>
       <input id="seedInput" value="${defaults.seed}" inputmode="numeric" />
     </div>
     <div class="toggle-row">
-      <button class="toggle ${defaults.pace === 'calm' ? 'on' : ''}" data-pace="calm">Calm · 5 min days</button>
-      <button class="toggle ${defaults.pace === 'normal' ? 'on' : ''}" data-pace="normal">Normal · 3 min days</button>
-      <button class="toggle ${defaults.pace === 'quick' ? 'on' : ''}" data-pace="quick">Quick · 90 sec days</button>
+      <button class="toggle ${defaults.pace === 'calm' ? 'on' : ''}" data-pace="calm">Calm<small>five minutes a day</small></button>
+      <button class="toggle ${defaults.pace === 'normal' ? 'on' : ''}" data-pace="normal">Steady<small>three minutes a day</small></button>
+      <button class="toggle ${defaults.pace === 'quick' ? 'on' : ''}" data-pace="quick">Quick<small>ninety seconds</small></button>
     </div>
-    ${best ? `<div class="best">Best run: <strong>${best.score.toLocaleString()}</strong> — ${best.rating} (seed ${best.seed})</div>` : ''}
+    ${best ? `<div class="best">Best so far: <strong>${best.score.toLocaleString()}</strong> — ${best.rating}, on seed ${best.seed}</div>` : ''}
     <div class="btn-row">
-      ${saved ? `<button class="btn primary" id="continueBtn">Continue day ${saved.day}</button>` : ''}
-      <button class="btn ${saved ? '' : 'primary'}" id="startBtn">${saved ? 'New run' : 'Start building'}</button>
-      <button class="btn" id="randomBtn">Random seed</button>
+      ${saved ? `<button class="btn primary" id="continueBtn">Back to day ${saved.day}</button>` : ''}
+      <button class="btn ${saved ? '' : 'primary'}" id="startBtn">${saved ? 'Start over' : 'Break ground'}</button>
+      <button class="btn" id="randomBtn">Another valley</button>
     </div>
   `,
     'title-card',
   );
+
+  // The cover art: the game draws a little street of its own buildings.
+  const slot = modal.querySelector('#masthead') as HTMLElement | null;
+  if (slot) {
+    const paint = (): void => {
+      const w = Math.round(slot.offsetWidth);
+      if (w < 40) return;
+      const art = drawMasthead(w, 104, defaults.seed);
+      if (art) {
+        slot.innerHTML = '';
+        slot.append(art);
+      }
+    };
+    requestAnimationFrame(paint);
+  }
 
   modal.querySelector('#continueBtn')?.addEventListener('click', () => {
     closeModal();
@@ -62,10 +119,28 @@ export function showStart(
   });
 
   let pace: Pace = defaults.pace;
-  modal.querySelectorAll<HTMLElement>('.toggle').forEach((el) => {
+  const paceCards = [...modal.querySelectorAll<HTMLElement>('.toggle')];
+  const drawPaces = (): void => {
+    paceCards.forEach((el, i) => {
+      const on = el.classList.contains('on');
+      paperize(el, {
+        seed: 1700 + i * 217,
+        rough: on ? 1.4 : 1.1,
+        line: on ? 2.4 : 1.7,
+        shadow: on ? 4 : 2,
+        fibre: true,
+        fill: on ? 'deep' : 'paper',
+        tint: on ? '#d8a74e' : '',
+        wash: 0.3,
+      });
+    });
+  };
+  drawPaces();
+  paceCards.forEach((el) => {
     el.addEventListener('click', () => {
       pace = el.dataset.pace as Pace;
-      modal.querySelectorAll('.toggle').forEach((o) => o.classList.toggle('on', o === el));
+      paceCards.forEach((o) => o.classList.toggle('on', o === el));
+      drawPaces();
     });
   });
 
@@ -187,6 +262,7 @@ export function showEnd(
         : `You made it through all ${CONFIG.days} days.`;
 
   const modal = open(`
+    <div class="masthead" id="endMast"></div>
     <div class="kicker">${game.name} · seed ${game.seed}</div>
     <h2>${rating.title}</h2>
     <p class="lede">${rating.line}</p>
@@ -207,10 +283,38 @@ export function showEnd(
     </div>
 
     <div class="btn-row">
-      <button class="btn primary" id="againBtn">Play this seed again</button>
-      <button class="btn" id="newBtn">New city</button>
+      <button class="btn primary" id="againBtn">This valley again</button>
+      <button class="btn" id="newBtn">Another valley</button>
     </div>
   `);
+  // The cover for the end card is the city they actually built: a street made
+  // from their own mix of buildings, in the proportions they chose.
+  const slot = modal.querySelector('#endMast') as HTMLElement | null;
+  if (slot) {
+    const street: BuildingKind[] = [];
+    const built = counts.filter((c) => c.kind !== 'road');
+    const total = built.reduce((n, c) => n + c.count, 0);
+    for (const c of built) {
+      const share = total > 0 ? Math.max(1, Math.round((c.count / total) * 9)) : 1;
+      for (let i = 0; i < share && street.length < 10; i++) street.push(c.kind);
+    }
+    // Shuffle them along the street, deterministically, so it is a street and
+    // not a sorted list of buildings.
+    for (let i = street.length - 1; i > 0; i--) {
+      const j = (game.seed + i * 977) % (i + 1);
+      [street[i], street[j]] = [street[j], street[i]];
+    }
+    requestAnimationFrame(() => {
+      const w = Math.round(slot.offsetWidth);
+      if (w < 40) return;
+      const art = drawMasthead(w, 104, game.seed + game.day, 2, street.length > 0 ? street : undefined);
+      if (art) {
+        slot.innerHTML = '';
+        slot.append(art);
+      }
+    });
+  }
+
   modal.querySelector('#againBtn')?.addEventListener('click', () => {
     closeModal();
     onReplay(true);

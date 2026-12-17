@@ -1,3 +1,4 @@
+import { inkIcon } from './ui/paper';
 import { BUILDINGS, CONFIG, moneyText, type BuildingKind, type Pace } from './config';
 import { audio } from './audio';
 import { Game } from './sim/game';
@@ -242,6 +243,7 @@ window.addEventListener('keydown', (e) => {
     spaceDown = true;
     if (game.phase === 'build' || game.phase === 'rush') {
       game.paused = !game.paused;
+      paintPause();
       audio.play('click');
     }
     return;
@@ -302,7 +304,7 @@ function keyboardPan(dtMs: number): void {
 function toggleMute(): void {
   const muted = audio.toggleMute();
   const btn = document.getElementById('muteBtn') as HTMLElement;
-  btn.textContent = muted ? '🔇' : '♪';
+  btn.innerHTML = inkIcon(muted ? 'mute' : 'sound');
   btn.classList.toggle('on', !muted);
   if (!muted) audio.play('click');
 }
@@ -310,6 +312,7 @@ function toggleMute(): void {
 document.getElementById('muteBtn')?.addEventListener('click', toggleMute);
 document.getElementById('pauseBtn')?.addEventListener('click', () => {
   if (game.phase === 'build' || game.phase === 'rush') game.paused = !game.paused;
+  paintPause();
   audio.play('click');
 });
 document.getElementById('zoomIn')?.addEventListener('click', () =>
@@ -455,7 +458,7 @@ function render(t: number): void {
 resize();
 camera.fit();
 const muteBtn = document.getElementById('muteBtn') as HTMLElement;
-muteBtn.textContent = audio.muted ? '🔇' : '♪';
+muteBtn.innerHTML = inkIcon(audio.muted ? 'mute' : 'sound');
 muteBtn.classList.toggle('on', !audio.muted);
 
 /** Pick up where the player left off, if a run is saved. */
@@ -552,3 +555,18 @@ window.setTimeout(() => {
 };
 
 export { game, BUILDINGS };
+
+
+/** The pause button shows what pressing it will do. */
+function paintPause(): void {
+  const b = document.getElementById('pauseBtn');
+  if (b) {
+    b.innerHTML = inkIcon(game.paused ? 'play' : 'pause');
+    b.classList.toggle('on', game.paused);
+  }
+}
+paintPause();
+for (const [id, icon] of [['zoomIn', 'plus'], ['zoomOut', 'minus'], ['zoomFit', 'fit']] as const) {
+  const el = document.getElementById(id);
+  if (el) el.innerHTML = inkIcon(icon, id.length * 13);
+}
