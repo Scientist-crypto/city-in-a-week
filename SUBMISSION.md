@@ -34,16 +34,26 @@ resident keeps a timetable of their own — home, to work, to a shop or a park, 
 short trips and driving the long ones along real routes, in lanes, with brake lights and queues that
 actually clear.
 
-The whole thing is one hand-drawn art style built from a single colour palette: painterly ground,
-distinct silhouettes for every building, lane markings and rounded junctions, shimmering water with a
-shoreline, lit windows at night, chimney smoke, birds, and a short line in the evening report about
-the day the city just had.
+It is drawn by hand, and every mark is code. No art files, no fonts, no engine. Each edge is bowed
+rather than ruled, each colour sits a hair off its outline the way it does when somebody colours in,
+and the ink is warm charcoal mixed with whatever it is outlining. Shading is pen strokes; there is
+paper grain over the whole board.
+
+No two neighbours are the same building. A house picks its own roof shape, its own number of floors,
+its own walls — brick with courses, timber with boards, render with grit — its own fence, its own
+door, what is growing in the window box and what is leaning against the wall. Shops sell different
+things out front. Apartments differ by height and by whether the ground floor is a shop.
+
+At dusk the lamps come on and the windows light one at a time, each at its own moment, and the
+shadows swing east as the day goes. There is chimney smoke, there are birds, and the evening report
+ends with a line the city writes about the day it just had.
 
 ## How it's built
 
 - `sim/` — the simulation. Deterministic (seeded, no wall-clock reads), and it never touches a
   screen, which is what makes a whole simulated day testable without a browser.
-- `render/` — everything drawn to canvas: the ground, the roads, the buildings, the people.
+- `render/` — everything drawn to canvas: a small toolkit of hand-drawn marks, a sprite baker that
+  draws each building once and reuses it, the ground and roads, and the people.
 - `ui/` — the top bar, the build menu, the modals.
 
 The dependency only runs one way — the interface and the renderer both depend on the simulation, and
@@ -60,5 +70,7 @@ the week bankrupt.
 
 71 automated tests cover the simulation, the pathing, the economy and a full simulated day of city
 life — including a test that runs an entire day of traffic across a 220-person city and fails if
-anyone is ever left stuck. A city of over 700 people renders in about 4 milliseconds a frame, well
-inside the budget for 60 frames a second.
+anyone is ever left stuck. All that drawn detail is affordable because it is baked: each building and
+the whole ground are drawn once into their own canvas and reused, so a city of nearly 500 buildings
+and 1,400 people still renders in a few milliseconds a frame — comfortably inside the budget for 60
+frames a second.

@@ -98,31 +98,75 @@ Because none of this touches a canvas, a whole day of it runs in a unit test.
 
 ## 3. The art
 
-One palette, in `CONFIG.colors`, covers ground, water, streets and every building. Nothing in the
-renderer invents a colour of its own. Light comes from the top-left, everything solid has a ground
-shadow and a dark plate under art lifted a few pixels off it, and each building has a silhouette you
-can name at a glance: a pitched roof and chimney, a parapet and water tank, glazing bands and a
-setback top, an awning under a sign board, a park with a path, pond, trees and a bench. Parks have no
-faces on them and nothing is a cartoon.
+The city is drawn as if by hand, and that is mostly a technical claim. Three rules do the work.
 
-Drawing order, each frame:
+**Nothing is straight.** The path tracer bows every edge out along its own normal before it draws it.
+This matters more than it sounds: a straight line with jittered endpoints still reads as
+machine-made, because the straightness is in the middle, not the ends.
 
-1. **Board** — a slab with a soft shadow, so the map is a physical object.
-2. **Ground** — painted once into an offscreen canvas and blitted. Grass with soft blobs over it that
-   cross tile edges, which is what stops the map reading as a quilt of squares, plus tufts, bare
-   patches, still water, and sand along every shoreline. Rebuilt only when the city changes.
-3. **Water and planting** — the moving part: light bands, glints, shore foam, and three species of
-   tree leaning in one shared breeze.
-4. **Roads** — four passes of rounded pads bridged to their neighbours, so the network is one surface
-   with rounded corners: casing, pavement, asphalt coloured by load, then dashed centre lines on
-   through-roads and a dot at junctions. Load eases toward the simulation's figure, so a jam spreads
-   along the colour of a street over a few seconds rather than snapping.
-5. **People**, then **buildings**, then the cursor, then the light of the hour.
+**The colour sits off its line.** Every shape is filled about half a pixel off register and then
+outlined over the top — pen over paint, the way a person colouring in misses by a hair. It is the
+single strongest cue that a picture was made by somebody.
 
-The quieter details are the ones that make it feel inhabited: lights coming on in windows, chimney
-smoke in the evening, birds crossing in the morning, crickets at night, an audio bed that follows how
-many people are outdoors, and a packing crate by the door of a home that cannot find work — a warning
-you can see a day before anyone actually leaves.
+**Outlines are warm, not black.** The ink is `#33281f`, and each fill gets its own dark relative, so
+a brick roof is outlined in deep brick rather than in the same grey as the sky. Shading is parallel
+pen strokes rather than a wash of black alpha, and one 128-pixel tile of paper grain lies over the
+whole board.
+
+All of the wobble is deterministic — it comes from an integer seed — which is what makes the next
+part possible.
+
+### Baking is what pays for it
+
+Hand-drawn detail costs path operations, and a tile of brick courses is hundreds of them. So
+everything heavy is drawn once and reused. Each building is rendered at 3× into its own canvas, keyed
+by kind and variant. Grass, water, shoreline, the entire road network and the lamp posts go into one
+cached map canvas, rebuilt only when the city changes. What is left live each frame is only what has
+to move: congestion colour, water, smoke, the shadow swinging with the sun, and the lights.
+
+### A variant is not a hue shift
+
+For a house, the variant picks the roof shape (gable, hip or mansard), one or two storeys, the wall
+material — plaster, brick, timber, render or stone, each with its own courses, boards or grit — the
+roof colour, the fence (picket, hedge, low wall or none), whether there is a dormer, which side the
+chimney is on, the door colour, what is growing in the window box and what is leaning against the
+wall. Apartments vary by storey count, balcony pattern, and whether the ground floor is a shop. Shops
+vary by trade and sell different things out front. Eight variants per kind, chosen from the tile, so a
+terrace of eight houses is eight houses rather than one house eight times.
+
+### The light goes on top of the night
+
+The day/night wash is a dark screen-space gradient over the whole view. For a while the lit windows
+were painted before it, which meant the dark was laid over the lights and every window came out
+muddy. They are now a separate pass that runs after the wash, with the camera re-applied: lamps get
+an additive pool from a cached gradient, and each window gets an additive bloom plus a warm pane, and
+comes on at its own moment in the dusk — so a street lights up unevenly, as a street does. How many
+windows are lit follows how full the building is and what time it is.
+
+Building shadows swing with the hour: long to the west at dawn, short at noon, long to the east by
+evening. It is the clearest sign on the board that the day is passing.
+
+### Drawing order
+
+1. **Board** — a sheet of paper with a drawn edge.
+2. **Ground** (cached) — grass with soft patches, grain, clumps of blades, bare earth, pebbles,
+   wildflowers, tracks worn across the open; water in three depth bands with ripple marks; a wobbly
+   sand shoreline with pebbles and reeds.
+3. **Roads** (cached) — kerb casing, pavement with slab joints and grit, asphalt with patches and
+   cracks, markings whose dashes wander, zebra crossings at dead ends, drains, lamp posts.
+4. **Water and woods** — the moving light, and trees leaning in one shared breeze.
+5. **Roads, live** — congestion colour, eased so a jam spreads along a street over seconds.
+6. **People**, then **buildings** with their shadows, then the cursor.
+7. **The light of the hour**, then **the lights**.
+
+The quieter details are the ones that make it feel inhabited: chimney smoke in the evening, birds
+crossing in the morning, crickets at night, an audio bed that follows how many people are outdoors,
+and a packing crate by the door of a home that cannot find work — a warning you can see a day before
+anyone actually leaves.
+
+The furniture follows the same hand: cream paper with a fibre texture, warm ink borders, every box
+with four different corner radii, hard offset shadows instead of soft blur, and build cards pinned on
+slightly crooked.
 
 ---
 
@@ -190,17 +234,18 @@ The budget was 60 fps, and there is a lot of room under it.
 
 | City | Frame cost |
 |---|---|
-| 312 buildings, 724 people, 220 of them moving | ~4.0 ms |
-| 36 buildings, 515 people | ~1.7 ms |
+| 467 buildings, 505 people, 220 of them moving, at night | ~1.6 ms |
+| 527 buildings, 1,457 people, rush hour in daylight | ~4.1 ms |
+| A normal week's city, 36 buildings | ~0.5 ms |
 
-What bought that: the ground is painted once into an offscreen canvas and blitted rather than redrawn
-per tile; the street-lamp glow is one cached sprite instead of a gradient each; there are no per-tile
-gradients or clipping paths in the per-frame path at all. A rolling average is kept at `frameMs` so
-the cost is measurable rather than guessed at.
+What bought that is baking. Every building is a canvas drawn once; the ground, the water and the
+whole road network are one canvas drawn once; the lamp glow and the window bloom are single cached
+gradients. There are no per-tile gradients or clipping paths in the per-frame path at all. A rolling
+average is kept at `frameMs` so the cost is measured rather than guessed at.
 
 ---
 
-## 7. Three bugs worth writing down
+## 7. Four bugs worth writing down
 
 **Black masses under every building.** The shading helper parsed `#rrggbb` only, but it was being
 handed its own `rgb(...)` output for the second shade, which produced `rgb(NaN,NaN,NaN)`. Canvas
@@ -215,6 +260,13 @@ the street for the rest of the day. A car now only counts as being in front if i
 roughly the same way, which took the worst standstill in a grid city from 71 seconds to 1. Two guards
 make a permanent stop impossible whatever else goes wrong: a car stopped for over a second creeps
 forward regardless of the gap, and one stopped for eight seconds is moved to its destination.
+
+**Every building three tiles wide.** Sprites are drawn at 3× into a canvas whose context is scaled,
+so the canvas is 180 pixels across for 60 pixels of art. `drawImage(canvas, x, y)` uses the *pixel*
+size, not the logical one — so every baked building came out three tiles wide and quietly swallowed
+the streets behind it. The city still drew, and looked almost plausible; it just had no roads. The
+fix is to always pass an explicit width and height. The lesson is that an API which defaults to the
+backing-store size is a trap the moment you scale a context.
 
 **Apartments nobody should have built.** Move-ins arrived per *home*, so a sixteen-resident apartment
 filled at the same rate as a five-resident house. Density cost the same per head and took the whole
