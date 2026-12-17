@@ -32,6 +32,7 @@ Tests: `npm test` (Vitest). Typecheck: `npm run typecheck`.
 | Visual polish pass | **done** | board slab, cased roads, buildings with depth, night lamps and lit windows |
 | Calm, lived-in city | **done** | in-game clock, daily routines, ambience, city diary, Calm pace |
 | Hand-drawn art pass | **done** | one palette, painterly ground, distinct silhouettes, lane traffic, restyled HUD |
+| Full crafted art pass | **done** | inked everything, baked sprites, eight real variants per building, sun-swung shadows, a light pass over the night, paper-and-ink HUD |
 
 ## Next steps, if the work continues
 
@@ -71,15 +72,21 @@ src/
     save.ts          the run in localStorage (save, peek, load, clear)
     autoplay.ts      headless planner used by the balancing test
   data/events.ts     the event cards themselves: effects as data, not logic
+    paths.ts         road routes between two tiles, for the people to walk and drive
+    diary.ts         the two lines the city writes about itself each night
   render/
     camera.ts        pan, zoom, screen↔world, tileAt
-    draw.ts          terrain, roads, buildings, hover ghost, day/night wash
-    vehicles.ts      cars and people following the sim's commutes
+    ink.ts           the hand-drawn toolkit: bowed lines, off-register fills, hatching, grain
+    sprites.ts       every building and tree, drawn once into its own canvas and reused
+    draw.ts          ground, roads, buildings, cursor, day/night wash, the light pass
+    citizens.ts      the people: routines, routes, driving, and how they are drawn
+    ambience.ts      birds, chimney smoke, the one breeze the whole map sways in
     effects.ts       floating text, puffs, screen shake
   ui/
     hud.ts           top bar, build menu, tile tooltips, toasts
     modals.ts        title screen, morning card, night report, end screen
-tests/               pathfinding, traffic, economy + happiness, game/day-cycle/determinism (38 tests)
+tests/               pathfinding, traffic, traffic-flow, economy, happiness, events, world,
+                     balance, game/day-cycle/determinism (71 tests)
 ```
 
 ### How a day runs
@@ -211,43 +218,95 @@ same. It shows under the night report and as a strip above the build bar.
 
 ## The look
 
-One palette, in `CONFIG.colors`, covers ground, water, streets and every building; nothing in the
-renderer invents a colour of its own. The light comes from the top-left, every solid thing has a
-ground shadow, a dark plate and art lifted a few pixels off it, and each building has a silhouette
-you can name at a glance: a pitched roof and chimney (house), a parapet and water tank (apartment),
-glazing bands and a setback top (office), an awning under a sign board (shop), a path, pond, trees
-and a bench (park), a glass shelter with a pole sign (bus), a stair canopy with a totem (metro), a
-round tank with a pump house (water restoration). Parks have no faces and nothing is a cartoon.
+The city is drawn as if by hand. That is a technical decision as much as an artistic one, and it
+rests on three ideas, all of them in `src/render/ink.ts`:
 
-`src/render/draw.ts` draws in this order:
+1. **Nothing is straight.** `trace()` draws a path by bowing every edge out along its own normal and
+   nudging every vertex. A jittered straight line still reads as machine-made; a bowed one does not.
+2. **The colour sits off its line.** `ink()` fills a shape about half a pixel off register, then
+   draws the outline over it — pen over paint, the way a person colouring in misses by a hair.
+3. **Outlines are warm, not black.** `INK` is `#33281f`, and `inkOf(colour)` gives each fill its own
+   dark relative, so a brick roof is outlined in deep brick rather than in the same grey as the sky.
 
-1. **Board** — a slab with a soft shadow, so the map is a physical thing.
-2. **Ground** — painted once into an offscreen canvas and blitted each frame (`class Ground`,
-   rebuilt when `game.version` changes). A field of grass with soft blobs over it — the blobs cross
-   tile edges, which is what stops the ground looking like a quilt of squares — plus tufts, bare
-   patches, the still water, and sand along every shoreline.
-3. **Water and planting** — the moving part: a band of light per tile, glints, foam at the shore,
-   and three species of tree (broadleaf, conifer, scrub) leaning in one shared breeze.
-4. **Roads** — four passes over the road tiles, each a rounded pad plus a bridge to every
-   neighbouring road, so the network merges into one surface with rounded corners and solid
-   junctions: dark casing, pavement, asphalt coloured by load, then markings (dashed centre lines on
-   through-roads, a dot at junctions). Jams breathe; street lamps light every third tile after dusk
-   from one cached glow sprite. `class RoadFeel` eases each tile's load toward the sim's number, so
-   a jam spreads across the colour of the street over a few seconds.
-5. **People** — see "The people".
-6. **Buildings**, then the **cursor**, then the **light of the hour**.
+On top of that: `hatch()` shades with parallel pen strokes instead of a wash of black alpha,
+`speckle()` and `tufts()` give grain and blades, and `grainTile()` lays one 128px noise tile over
+the whole board in `overlay` mode. All of it is deterministic — the wobble comes from an integer
+seed — so a building looks the same in every frame and every session.
+
+### Why it is affordable
+
+Hand-drawn detail costs path operations, and a tile of brick courses is hundreds of them. So
+**everything heavy is baked once and blitted**:
+
+- `src/render/sprites.ts` draws each building at 3× into its own canvas, keyed by `kind:variant`.
+  A forty-building city holds forty little canvases. Same for wild ground and ruins.
+- Grass, water, shoreline, **the whole road network** and the lamp posts are painted into one
+  offscreen map canvas (`class Ground`), rebuilt only when `game.version` changes.
+
+What stays live each frame is only what has to move: congestion colour, jam pulses, water shimmer,
+smoke, the shadow swinging with the sun, and the light pass. A 467-building city with 220 people on
+the move renders in **1.6 ms** a frame at night and about 4 ms in daylight, against a 16.7 ms budget.
+
+**A sprite canvas must be blitted with explicit width and height.** `drawImage(canvas, x, y)` uses
+the canvas's *pixel* size, and these are 3× — leave the size off and every building comes out three
+tiles wide. `SPRITE_W_OUT` / `SPRITE_H_OUT` exist for this, and getting it wrong is subtle: the city
+still draws, it just quietly swallows the streets.
+
+### Variants are real
+
+A variant is not a hue shift. For a house it picks the roof shape (gable, hip, mansard), one or two
+storeys, the wall material (plaster, brick, timber, render, stone — each with its own courses,
+boards or grit), the roof colour, the fence (picket, hedge, low wall, none), whether there is a
+dormer, which side the chimney is on, the door colour, what is in the window box and what is leaning
+against the wall. Apartments vary by storey count, balcony pattern and whether the ground floor is a
+shop. Shops vary by trade, and sell different things out front. Eight variants per kind, chosen from
+`tile.variant + tileIndex`, so a terrace of eight houses is eight houses.
+
+### Draw order
+
+1. **Board** — a sheet of paper with a drawn edge.
+2. **Ground** (cached) — grass with soft patches, grain, two or three clumps of blades per tile,
+   bare patches, pebbles, wildflowers, worn desire-lines across the open; water in three depth
+   bands with ripple marks; a wobbly sand shoreline with pebbles and reeds; then the roads.
+3. **Roads** (cached, in the same canvas) — kerb casing, pavement with slab joints and grit, a dark
+   kerb line, asphalt with patches and cracks, hand-painted markings whose dashes wander, zebra
+   crossings at dead ends, drains, junction boxes, lamp posts.
+4. **Water and wild tiles** — the moving light on the water, and the woods, which lean in one shared
+   breeze (a shear around the foot of the tile, so the baked sprite can still sway).
+5. **Roads, live** — congestion colour and jam pulses, eased by `class RoadFeel` so a jam spreads
+   across the colour of a street over a few seconds rather than appearing complete.
+6. **People** — see "The people".
+7. **Buildings** — the sun's shadow (long west at dawn, short at noon, long east at dusk), then the
+   sprite, then smoke, unsettled-household signs and no-road warnings.
+8. **Cursor**, then **the light of the hour**, then **the light pass**.
+
+### The light pass
+
+`drawLights()` runs **after** `drawDayNight()`, with the camera re-applied. This matters: a lit
+window painted under the night wash comes out muddy, because the dark is laid on top of it. Painted
+after, a window is a light. Lamps get an additive pool from one cached gradient; each window gets an
+additive bloom and a solid warm pane, and comes on at its own moment in the dusk — so a street
+lights up unevenly, as a street does. How many windows are lit follows occupancy and the hour.
 
 `shade()` and `mix()` take either `#rrggbb` or `rgb(...)`, because shaded colours get shaded again —
 an earlier version only parsed hex and silently painted black plates under half the city.
 
-Performance: a 312-building, 724-person city with 220 people on the move renders in about 4 ms a
-frame, which leaves most of the 16.7 ms budget free. `window.city.frameMs` reports the rolling
-average, and `window.city.step(hours)` advances the world and repaints once, for checking the view
-without waiting for the clock.
+### The furniture
 
-The HUD takes its accents from the same palette: build cards carry their building's colour as a
-stripe and a wash behind the icon, panels have a rim light along the top edge like everything on the
-map, and the figures tween toward their values rather than jumping.
+`src/styles.css` is the same hand: cream paper with a fibre texture made of two crossed repeating
+gradients, warm ink borders, every box with four different corner radii, and hard offset shadows
+(`3px 4px 0`) instead of soft modern blur. Build cards are stickers pinned on slightly crooked;
+buttons press down into their own shadow. The figures still tween toward their values.
+
+### Checking it
+
+`window.city` exposes `game`, `citizens`, `frameMs`, `nightK`, `step(hours)`, `redraw()`,
+`skipToRush()` and `skipDay()`. Note that `skipDay()` stops at the night card without dismissing it,
+so a caller has to `game.advance()` out of `night` and then out of `morning`.
+
+Screenshots of the preview pane come back brighter than the canvas really is — judge the night by
+sampling pixels (`getImageData`) rather than by eye, or you will chase a darkness that is already
+there.
 
 ## Known gaps and rough edges
 

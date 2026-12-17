@@ -11,6 +11,7 @@ import {
   drawBuildings,
   drawCursor,
   drawDayNight,
+  drawLights,
   drawRoads,
   drawTerrain,
   type DrawState,
@@ -438,6 +439,14 @@ function render(t: number): void {
   ctx.restore();
 
   drawDayNight(ctx, nightK, window.innerWidth, window.innerHeight);
+
+  // Lamps and lit windows go on top of the night, not under it: a light that
+  // has the dark painted over it is not a light.
+  ctx.save();
+  ctx.translate(shake.x, shake.y);
+  camera.applyTo(ctx);
+  drawLights(ctx, game, state);
+  ctx.restore();
   frameMs += (performance.now() - frameStart - frameMs) * 0.05;
 }
 
@@ -507,6 +516,10 @@ window.setTimeout(() => {
   },
   get citizens() {
     return citizens;
+  },
+  /** How dark it is right now: 0 is noon, 1 is the middle of the night. */
+  get nightK() {
+    return Math.round(nightK * 1000) / 1000;
   },
   /** Average work per frame in milliseconds; 16.7 is a full frame at 60 fps. */
   get frameMs() {

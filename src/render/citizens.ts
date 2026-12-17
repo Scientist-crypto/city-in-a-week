@@ -64,10 +64,18 @@ interface Agent {
 }
 
 const CAR_COLORS = [
-  '#e8e9ee', '#cdd4de', '#2f3a4b', '#b23a34', '#d9822b',
-  '#2f7f6f', '#3a6ea8', '#f0c23c', '#8d5fb0', '#c9603f',
+  '#e6e4da', '#c6cbd2', '#333b48', '#a83d35', '#cf7f2e',
+  '#2f7769', '#3d6a9c', '#dcb23c', '#80589f', '#bc5c3e',
+  '#5d6b53', '#8d9aa6',
 ];
-const COAT_COLORS = ['#f4e3c8', '#e8a0a0', '#9fc6e8', '#cbb3e8', '#f6cf7d', '#a9dcc0'];
+const COAT_COLORS = [
+  '#e8dcc0', '#d8908e', '#8fb3d4', '#b9a2d4', '#e5bf6c',
+  '#95c6ac', '#c67f5e', '#6f7f96',
+];
+const HAIR_COLORS = ['#2f2620', '#5d3a22', '#8d6436', '#c9a86a', '#7b7169', '#3d2f3a'];
+const SKIN_COLORS = ['#f0d2ae', '#dcae80', '#b87f52', '#8a5a37', '#f6e0c4', '#6d4428'];
+/** Warm charcoal: the same ink the rest of the city is drawn in. */
+const INK = '#33281f';
 
 const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
 const cx = (i: number): number => tx(i) * TS + TS / 2;
@@ -261,7 +269,7 @@ export class Citizens {
       color: drives
         ? CAR_COLORS[Math.floor(r1 * CAR_COLORS.length)]
         : COAT_COLORS[Math.floor(r2 * COAT_COLORS.length)],
-      body: Math.floor(r3 * 3),
+      body: Math.floor(r3 * 5),
       braking: false,
       stillMs: 0,
       jitter: r1,
@@ -470,80 +478,123 @@ export class Citizens {
     }
   }
 
+  /**
+   * A car. Five silhouettes, each outlined in the same warm ink as the rest of
+   * the city, with a windscreen you can see the driver is behind, wheels that
+   * poke out, and lights that mean something — brake lights only when it is
+   * actually braking, headlamps only once the light has gone.
+   */
   private drawCar(ctx: CanvasRenderingContext2D, a: Agent, nightK: number): void {
     const ang = Math.atan2(a.hy, a.hx);
-    // Three shapes: a hatchback, a saloon and a van.
-    const van = a.body === 2;
-    const len = van ? 16 : a.body === 1 ? 13 : 11;
-    const wid = van ? 7.4 : 6.4;
+    const shape = a.body;
+    const van = shape === 2;
+    const pickup = shape === 3;
+    const len = van ? 16.5 : pickup ? 15 : shape === 1 ? 13.5 : shape === 4 ? 10.5 : 12;
+    const wid = van ? 7.6 : shape === 4 ? 6 : 6.6;
 
     ctx.save();
     ctx.translate(a.x, a.y);
     ctx.rotate(ang);
 
-    // Shadow on the tarmac.
-    ctx.fillStyle = 'rgba(8,14,24,0.3)';
-    roundRect(ctx, -len / 2 + 1.2, -wid / 2 + 1.8, len, wid, 2.6);
+    // The shadow it sits in.
+    ctx.fillStyle = 'rgba(12,20,14,0.26)';
+    roundRect(ctx, -len / 2 + 1.4, -wid / 2 + 2, len, wid, 2.6);
     ctx.fill();
 
-    // Wheels poking out either side.
-    ctx.fillStyle = '#23262e';
-    for (const dx of [-len * 0.28, len * 0.3]) {
-      ctx.fillRect(dx - 1.6, -wid / 2 - 0.7, 3.2, 1.5);
-      ctx.fillRect(dx - 1.6, wid / 2 - 0.8, 3.2, 1.5);
+    // Wheels, poking out either side.
+    ctx.fillStyle = '#20232a';
+    for (const dx of [-len * 0.29, len * 0.3]) {
+      roundRect(ctx, dx - 1.7, -wid / 2 - 1, 3.4, 1.9, 0.8);
+      ctx.fill();
+      roundRect(ctx, dx - 1.7, wid / 2 - 0.9, 3.4, 1.9, 0.8);
+      ctx.fill();
     }
 
-    // Body, cabin and windscreen read even at a distance.
+    // The body, inked.
     ctx.fillStyle = a.color;
-    roundRect(ctx, -len / 2, -wid / 2, len, wid, van ? 1.8 : 2.8);
+    roundRect(ctx, -len / 2, -wid / 2, len, wid, van ? 1.8 : shape === 4 ? 3 : 2.6);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.2)';
-    roundRect(ctx, -len / 2 + 1, -wid / 2 + 0.7, len - 2, wid * 0.3, 1.4);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(18,26,38,0.5)';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    // Sun along the near side.
+    ctx.fillStyle = 'rgba(255,252,238,0.26)';
+    ctx.fillRect(-len / 2 + 1.2, -wid / 2 + 0.6, len - 2.4, wid * 0.26);
+
+    // Glass: a windscreen forward, a rear screen behind, a roof between.
+    const glass = 'rgba(42,62,82,0.62)';
     if (van) {
-      roundRect(ctx, -len * 0.42, -wid / 2 + 1, len * 0.34, wid - 2, 1.2);
+      ctx.fillStyle = glass;
+      roundRect(ctx, len * 0.16, -wid / 2 + 1, len * 0.26, wid - 2, 1.1);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.14)';
-      roundRect(ctx, len * 0.04, -wid / 2 + 1, len * 0.36, wid - 2, 1.2);
+      ctx.fillStyle = 'rgba(255,255,255,0.1)';
+      roundRect(ctx, -len * 0.42, -wid / 2 + 1, len * 0.52, wid - 2, 1.1);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(51,40,31,0.5)';
+      ctx.lineWidth = 0.55;
+      ctx.stroke();
+    } else if (pickup) {
+      ctx.fillStyle = glass;
+      roundRect(ctx, len * 0.04, -wid / 2 + 1, len * 0.26, wid - 2, 1.1);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(28,32,38,0.4)';
+      roundRect(ctx, -len * 0.46, -wid / 2 + 1, len * 0.46, wid - 2, 1);
       ctx.fill();
     } else {
-      roundRect(ctx, -len * 0.08, -wid / 2 + 1.1, len * 0.3, wid - 2.2, 1.4);
+      ctx.fillStyle = glass;
+      roundRect(ctx, len * 0.04, -wid / 2 + 1, len * 0.26, wid - 2.2, 1.2);
       ctx.fill();
-      ctx.fillStyle = 'rgba(18,26,38,0.3)';
-      roundRect(ctx, -len * 0.42, -wid / 2 + 1.3, len * 0.26, wid - 2.6, 1.2);
+      ctx.fillStyle = 'rgba(42,62,82,0.42)';
+      roundRect(ctx, -len * 0.4, -wid / 2 + 1.2, len * 0.24, wid - 2.6, 1.1);
       ctx.fill();
+      // The roof between the screens, in the body colour but lighter.
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fillRect(-len * 0.12, -wid / 2 + 1.3, len * 0.14, wid - 2.6);
     }
 
-    // Brake lights, whenever this car is actually slowing down.
+    // A few carry something on the roof; a few have a stripe down the side.
+    if (van && a.jitter > 0.6) {
+      ctx.fillStyle = 'rgba(51,40,31,0.55)';
+      roundRect(ctx, -len * 0.3, -wid / 2 + 1.4, len * 0.4, wid - 2.8, 0.8);
+      ctx.fill();
+    } else if (a.jitter < 0.22) {
+      ctx.fillStyle = 'rgba(255,250,238,0.5)';
+      ctx.fillRect(-len / 2 + 1, -0.4, len - 2, 0.8);
+    }
+
     if (a.braking) {
-      ctx.fillStyle = 'rgba(255,70,50,0.9)';
-      ctx.fillRect(-len / 2 - 0.6, -wid / 2 + 0.7, 1.6, 1.5);
-      ctx.fillRect(-len / 2 - 0.6, wid / 2 - 2.2, 1.6, 1.5);
+      ctx.fillStyle = 'rgba(255,74,52,0.95)';
+      ctx.fillRect(-len / 2 - 0.7, -wid / 2 + 0.7, 1.8, 1.6);
+      ctx.fillRect(-len / 2 - 0.7, wid / 2 - 2.3, 1.8, 1.6);
     }
 
     if (nightK > 0.25) {
       const k = Math.min(1, (nightK - 0.25) * 2);
-      ctx.fillStyle = `rgba(255,236,170,${0.5 * k})`;
+      ctx.fillStyle = `rgba(255,236,170,${0.45 * k})`;
       ctx.beginPath();
       ctx.moveTo(len / 2, -wid / 2 + 0.6);
-      ctx.lineTo(len / 2 + 22, -wid / 2 - 4);
-      ctx.lineTo(len / 2 + 22, wid / 2 + 4);
+      ctx.lineTo(len / 2 + 24, -wid / 2 - 4.5);
+      ctx.lineTo(len / 2 + 24, wid / 2 + 4.5);
       ctx.lineTo(len / 2, wid / 2 - 0.6);
       ctx.closePath();
-      ctx.globalAlpha = 0.28;
+      ctx.globalAlpha = 0.26;
       ctx.fill();
       ctx.globalAlpha = 1;
-      ctx.fillStyle = `rgba(255,245,210,${0.9 * k})`;
-      ctx.fillRect(len / 2 - 1, -wid / 2 + 0.6, 1.6, 1.6);
-      ctx.fillRect(len / 2 - 1, wid / 2 - 2.2, 1.6, 1.6);
-      ctx.fillStyle = `rgba(255,90,70,${0.8 * k})`;
-      ctx.fillRect(-len / 2 - 0.4, -wid / 2 + 0.7, 1.3, 1.4);
-      ctx.fillRect(-len / 2 - 0.4, wid / 2 - 2.1, 1.3, 1.4);
+      ctx.fillStyle = `rgba(255,246,214,${0.92 * k})`;
+      ctx.fillRect(len / 2 - 1, -wid / 2 + 0.6, 1.7, 1.7);
+      ctx.fillRect(len / 2 - 1, wid / 2 - 2.3, 1.7, 1.7);
+      ctx.fillStyle = `rgba(255,92,70,${0.8 * k})`;
+      ctx.fillRect(-len / 2 - 0.4, -wid / 2 + 0.7, 1.4, 1.5);
+      ctx.fillRect(-len / 2 - 0.4, wid / 2 - 2.2, 1.4, 1.5);
     }
     ctx.restore();
   }
 
+  /**
+   * A person. Small, but not a blob: legs that alternate, arms that swing, a
+   * head with its own hair and its own skin, and about one in four carrying
+   * something. At this size the ink outline is what makes them read at all.
+   */
   private drawPerson(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -555,21 +606,69 @@ export class Citizens {
     resting: boolean,
     timeMs = 0,
   ): void {
-    const walk = resting ? 0 : Math.sin(timeMs / 110 + a.jitter * 17) * 0.9;
-    ctx.fillStyle = 'rgba(8,14,24,0.22)';
+    const stride = resting ? 0 : Math.sin(timeMs / 115 + a.jitter * 17);
+    const bob = resting ? 0 : Math.abs(stride) * 0.5;
+    const hair = HAIR_COLORS[a.body % HAIR_COLORS.length];
+    const skin = SKIN_COLORS[Math.floor(a.jitter * SKIN_COLORS.length) % SKIN_COLORS.length];
+    const small = a.jitter > 0.86 ? 0.78 : 1;
+    const top = y - bob;
+
+    ctx.fillStyle = 'rgba(12,20,14,0.2)';
     ctx.beginPath();
-    ctx.ellipse(x, y + 3.4, 3.2, 1.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + 3.6, 3 * small, 1.3, 0, 0, Math.PI * 2);
     ctx.fill();
-    // Coat, then head: two shapes is enough to read as a person at this size.
+
+    // Legs, one forward one back.
+    ctx.strokeStyle = '#3b3a45';
+    ctx.lineWidth = 1.2 * small;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x - 0.5, top + 1.2 * small);
+    ctx.lineTo(x - 0.5 + stride * 1.3, top + 3.4 * small);
+    ctx.moveTo(x + 0.5, top + 1.2 * small);
+    ctx.lineTo(x + 0.5 - stride * 1.3, top + 3.4 * small);
+    ctx.stroke();
+
+    // Coat.
     ctx.fillStyle = a.color;
-    roundRect(ctx, x - 1.9, y - 3.2 + walk * 0.2, 3.8, 5, 1.6);
+    roundRect(ctx, x - 1.9 * small, top - 3.4 * small, 3.8 * small, 5 * small, 1.5 * small);
     ctx.fill();
-    ctx.fillStyle = '#f3d9b8';
+    ctx.strokeStyle = 'rgba(51,40,31,0.6)';
+    ctx.lineWidth = 0.55;
+    ctx.stroke();
+
+    // Arms: a stroke each side, swinging against the legs.
+    ctx.strokeStyle = a.color;
+    ctx.lineWidth = 1 * small;
     ctx.beginPath();
-    ctx.arc(x + hx * 0.4, y - 4.4 + walk * 0.3, 1.7, 0, Math.PI * 2);
+    ctx.moveTo(x - 1.7 * small, top - 2.4 * small);
+    ctx.lineTo(x - 2.2 * small - stride * 0.6, top + 0.6 * small);
+    ctx.moveTo(x + 1.7 * small, top - 2.4 * small);
+    ctx.lineTo(x + 2.2 * small + stride * 0.6, top + 0.6 * small);
+    ctx.stroke();
+
+    // Head, then hair over the top and back of it.
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.arc(x + hx * 0.4, top - 4.6 * small, 1.75 * small, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(51,40,31,0.55)';
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+    ctx.fillStyle = hair;
+    ctx.beginPath();
+    ctx.arc(x + hx * 0.4 - hx * 0.35, top - 5.1 * small, 1.6 * small, Math.PI * 0.9, Math.PI * 2.15);
+    ctx.fill();
+
+    // A bag, for about one in four.
+    if (a.jitter > 0.55 && a.jitter < 0.8) {
+      ctx.fillStyle = '#8a6a44';
+      roundRect(ctx, x + 1.6 * small + stride * 0.4, top - 1.4 * small, 1.8 * small, 2.2 * small, 0.5);
+      ctx.fill();
+    }
+
     if (nightK > 0.5 && !resting) {
-      ctx.fillStyle = `rgba(255,230,170,${0.1 * nightK})`;
+      ctx.fillStyle = `rgba(255,230,170,${0.09 * nightK})`;
       ctx.beginPath();
       ctx.arc(x, y, 9, 0, Math.PI * 2);
       ctx.fill();
