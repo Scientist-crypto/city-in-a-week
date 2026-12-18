@@ -4,6 +4,12 @@ A new chat should be able to continue from this file alone. No secrets live here
 
 **Last updated:** after M1–M6. All six milestones are in and committed; the game is playable end to end.
 
+**Live:** <https://scientist-crypto.github.io/city-in-a-week/> — public repo
+`Scientist-crypto/city-in-a-week`. `.github/workflows/pages.yml` runs the tests, builds, and
+publishes `dist/` to GitHub Pages on every push to `main`; a failing test blocks the deploy.
+`vite.config.ts` sets `base: './'`, which is what makes the bundle work from a repo subpath — do
+not change it to an absolute base.
+
 ## What this is
 
 A browser city-builder: seven in-game days to grow a small **fictional** city on a 24×24 grid,

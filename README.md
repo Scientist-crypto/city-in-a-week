@@ -4,9 +4,13 @@ Seven days to turn a field into a city. Lay roads, raise homes, bring in work, a
 liveable while Money, Happiness and Traffic pull against each other. Every run starts from a seed,
 so a good city can be replayed — and beaten.
 
+**[Play it in your browser](https://scientist-crypto.github.io/city-in-a-week/)** — no install, no
+sign-in, no backend. Once the page has loaded, the whole game runs in your tab and your progress
+stays in that browser.
+
 Browser game. TypeScript, Vite, Canvas 2D. No engine, no backend, no external art or fonts.
 
-## Run it
+## Run it locally
 
 ```bash
 npm install
@@ -14,7 +18,8 @@ npm run dev
 ```
 
 Then open the address Vite prints. `npm test` runs the unit tests, `npm run build` makes a static
-bundle you can host anywhere.
+bundle you can host anywhere — every push to `main` builds it and publishes it to the link above,
+and the tests have to pass first.
 
 ## How to play
 
