@@ -10,6 +10,12 @@ publishes `dist/` to GitHub Pages on every push to `main`; a failing test blocks
 `vite.config.ts` sets `base: './'`, which is what makes the bundle work from a repo subpath — do
 not change it to an absolute base.
 
+**A home needs a road before anyone moves in.** `movePeople` checks `hasRoadAccess(i)` before it
+lets a home grow. Do not swap that for `m.stranded`: `assignJobs` walks `homeTiles`, which skips
+homes with nobody in them, so a home that has just emptied is missing from that list — which is
+exactly the moment the check has to catch. Without it, a roadless house sheds its jobless people,
+then reads as empty-and-fine and refills, for ever. Covered by `tests/population.test.ts`.
+
 **Creative mode:** `new Game({ seed, pace, creative: true })`. One flag on `Game`, read in five
 places in `sim/game.ts` — `canPlace` (no unlock gate, no money gate), `place` / `remove` (no
 charge, no refund), `applyGrant` (none), `resolveDay` (the ledger is still computed and reported,

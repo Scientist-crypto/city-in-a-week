@@ -424,6 +424,16 @@ export class Game {
     }
     const byDay = CONFIG.population.moveInByDay;
     const arrivals = byDay[this.day] ?? byDay[byDay.length - 1];
+    // Nobody moves into a house with no road to it. Without this, such a home
+    // empties out (its people cannot reach work), and the moment it is empty
+    // it has no jobless residents either — so it looks fine and fills up
+    // again. That flicker was people moving into a house they cannot drive to.
+    //
+    // m.stranded cannot answer this: assignJobs only looks at homes that have
+    // someone living in them, so a home that has just emptied is missing from
+    // it. Ask the map directly instead — it is four neighbours.
+    // Today's roadworks are not consulted: a street closed for one day should
+    // not stop someone moving in.
 
     let movedIn = 0;
     let movedOut = 0;
@@ -440,7 +450,7 @@ export class Game {
         const out = Math.min(tile.occupancy, CONFIG.population.moveOutPerDay, jobless);
         tile.occupancy -= out;
         movedOut += out;
-      } else if (tile.occupancy < max) {
+      } else if (tile.occupancy < max && this.hasRoadAccess(i)) {
         // Bigger homes take bigger households, or a tower would take the whole
         // week to fill and density would never be worth its price.
         const forThisHome = Math.ceil((arrivals * max) / 6);
