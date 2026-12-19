@@ -58,9 +58,9 @@ window.addEventListener('resize', resize);
 /** False while the title screen is up, so the morning card waits its turn. */
 let started = false;
 
-function startGame(seed: number, pace: Pace): void {
+function startGame(seed: number, pace: Pace, creative = false): void {
   started = true;
-  game = new Game({ seed, pace });
+  game = new Game({ seed, pace, creative });
   built = new Map();
   lastPhase = '';
   camera.fit();
@@ -349,7 +349,7 @@ function phaseWatch(): void {
     clearRun();
     audio.play(game.endReason === 'finished' ? 'win' : 'warn');
     showEnd(game, (sameSeed) => {
-      if (sameSeed) startGame(game.seed, game.pace);
+      if (sameSeed) startGame(game.seed, game.pace, game.creative);
       else titleScreen();
     });
   } else if (game.phase === 'rush') {
@@ -483,11 +483,12 @@ function titleScreen(): void {
     {
       seed: saved?.seed ?? Math.floor(Math.random() * 1_000_000),
       pace: saved?.pace ?? 'normal',
+      creative: saved?.creative ?? false,
       saved: saved ? { day: saved.day, seed: saved.seed } : null,
     },
-    (seed, pace) => {
+    (seed, pace, creative) => {
       clearRun();
-      startGame(seed, pace);
+      startGame(seed, pace, creative);
     },
     resumeSavedRun,
   );

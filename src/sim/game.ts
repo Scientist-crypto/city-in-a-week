@@ -25,12 +25,21 @@ export interface SaveData {
   usedEvents: string[];
   eventId: string | null;
   tiles: TileSave[];
+  /** Sandbox run: free building, no grants, no way to lose. Absent in old saves. */
+  creative?: boolean;
 }
 import type { CityMetrics, DayReport, Phase, Tile } from './types';
 
 export interface GameOptions {
   seed: number;
   pace: Pace;
+  /**
+   * Sandbox: the treasury stops being a constraint, every building is
+   * available from the first morning, and the week never runs out. Nothing
+   * else changes — people still need roads, jobs and shops, and traffic still
+   * jams, so the city can still be a bad one.
+   */
+  creative?: boolean;
 }
 
 export interface PlaceCheck {
@@ -46,6 +55,7 @@ export class Game {
   readonly seed: number;
   readonly pace: Pace;
   readonly name: string;
+  readonly creative: boolean;
 
   tiles: Tile[];
   day = 1;
@@ -85,6 +95,7 @@ export class Game {
   constructor(opts: GameOptions) {
     this.seed = opts.seed;
     this.pace = opts.pace;
+    this.creative = opts.creative ?? false;
     this.name = cityName(opts.seed);
     this.tiles = generateMap(opts.seed);
     this.money = CONFIG.money.start;
@@ -118,13 +129,15 @@ export class Game {
     const def = BUILDINGS[kind];
     const cost = placeCost(tile, kind);
 
-    if (def.unlockDay > this.day) return { ok: false, cost, reason: `Unlocks on day ${def.unlockDay}` };
+    if (!this.creative && def.unlockDay > this.day) {
+      return { ok: false, cost, reason: `Unlocks on day ${def.unlockDay}` };
+    }
     if (tile.building) return { ok: false, cost, reason: 'Something is already here' };
     if (tile.terrain === 'water') return { ok: false, cost, reason: 'You cannot build on water' };
     if (def.needsWater && !this.touchesWater(i)) {
       return { ok: false, cost, reason: 'Must sit on the shoreline' };
     }
-    if (cost > this.money) return { ok: false, cost, reason: 'Not enough money' };
+    if (!this.creative && cost > this.money) return { ok: false, cost, reason: 'Not enough money' };
     return { ok: true, cost };
   }
 
@@ -132,7 +145,7 @@ export class Game {
     const check = this.canPlace(i, kind);
     if (!check.ok) return false;
     const tile = this.tiles[i];
-    this.money -= check.cost;
+    if (!this.creative) this.money -= check.cost;
     if (tile.terrain === 'tree' || tile.terrain === 'ruin') tile.terrain = 'grass';
     tile.building = kind;
     tile.builtOnDay = this.day;
@@ -149,7 +162,7 @@ export class Game {
   remove(i: number): number | null {
     const tile = this.tiles[i];
     if (!tile.building) return null;
-    const refund = refundFor(tile.building);
+    const refund = this.creative ? 0 : refundFor(tile.building);
     tile.building = null;
     tile.occupancy = 0;
     this.money += refund;
@@ -260,7 +273,7 @@ export class Game {
     if (this.phase === 'morning') {
       this.phase = 'build';
     } else if (this.phase === 'night') {
-      if (this.day >= CONFIG.days) {
+      if (this.day >= CONFIG.days && !this.creative) {
         this.phase = 'over';
         this.endReason = 'finished';
       } else {
@@ -276,6 +289,10 @@ export class Game {
   }
 
   private applyGrant(): void {
+    if (this.creative) {
+      this.lastGrant = 0;
+      return;
+    }
     const grant = CONFIG.money.grants[this.day] ?? CONFIG.money.grants[CONFIG.money.grants.length - 1];
     this.money += grant;
     this.lastGrant = grant;
@@ -325,7 +342,9 @@ export class Game {
     const trafficBefore = this.traffic;
 
     const finance = computeFinance(this.tiles, m, this.mods, this.baseCostToday);
-    this.money += finance.net;
+    // Creative still works the ledger out — it is worth reading — but the
+    // treasury does not move, so a loss-making city is a choice, not a loss.
+    if (!this.creative) this.money += finance.net;
 
     const base = happinessTarget(m).target;
     const target = Math.max(0, Math.min(100, base + this.happinessDelta));
@@ -380,8 +399,10 @@ export class Game {
       diary: this.diary,
     };
 
-    this.redDays = this.money < 0 ? this.redDays + 1 : 0;
+    this.redDays = !this.creative && this.money < 0 ? this.redDays + 1 : 0;
     this.phase = 'night';
+
+    if (this.creative) return;
 
     if (this.redDays >= CONFIG.endRules.bankruptDays) {
       this.phase = 'over';
@@ -501,12 +522,13 @@ export class Game {
       redDays: this.redDays,
       usedEvents: [...this.usedEvents],
       eventId: this.eventId,
+      creative: this.creative,
       tiles: this.tiles.map((t) => [t.terrain, t.building ?? '', t.occupancy, t.builtOnDay] as TileSave),
     };
   }
 
   static fromSave(data: SaveData): Game {
-    const game = new Game({ seed: data.seed, pace: data.pace });
+    const game = new Game({ seed: data.seed, pace: data.pace, creative: data.creative ?? false });
     game.day = data.day;
     game.dayTick = data.dayTick;
     game.phase = data.phase;

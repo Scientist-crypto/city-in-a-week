@@ -61,8 +61,13 @@ const cls = (n: number): string => (n > 0 ? 'pos' : n < 0 ? 'neg' : 'muted');
 
 /** Title screen: seed, pace, and the best run so far. */
 export function showStart(
-  defaults: { seed: number; pace: Pace; saved?: { day: number; seed: number } | null },
-  onStart: (seed: number, pace: Pace) => void,
+  defaults: {
+    seed: number;
+    pace: Pace;
+    creative?: boolean;
+    saved?: { day: number; seed: number } | null;
+  },
+  onStart: (seed: number, pace: Pace, creative: boolean) => void,
   onContinue?: () => void,
 ): void {
   const best = loadBest();
@@ -82,6 +87,10 @@ export function showStart(
     <div class="field">
       <label for="seedInput">Seed — the same number draws the same valley</label>
       <input id="seedInput" value="${defaults.seed}" inputmode="numeric" />
+    </div>
+    <div class="toggle-row" id="modeRow">
+      <button class="toggle ${defaults.creative ? '' : 'on'}" data-mode="week">The week<small>seven days, real money</small></button>
+      <button class="toggle ${defaults.creative ? 'on' : ''}" data-mode="creative">Creative<small>build what you like</small></button>
     </div>
     <div class="toggle-row">
       <button class="toggle ${defaults.pace === 'calm' ? 'on' : ''}" data-pace="calm">Calm<small>five minutes a day</small></button>
@@ -119,7 +128,7 @@ export function showStart(
   });
 
   let pace: Pace = defaults.pace;
-  const paceCards = [...modal.querySelectorAll<HTMLElement>('.toggle')];
+  const paceCards = [...modal.querySelectorAll<HTMLElement>('.toggle[data-pace]')];
   const drawPaces = (): void => {
     paceCards.forEach((el, i) => {
       const on = el.classList.contains('on');
@@ -144,6 +153,38 @@ export function showStart(
     });
   });
 
+  let creative = defaults.creative ?? false;
+  const modeCards = [...modal.querySelectorAll<HTMLElement>('.toggle[data-mode]')];
+  const note = document.createElement('p');
+  note.className = 'mode-note';
+  modal.querySelector('#modeRow')?.after(note);
+  const drawModes = (): void => {
+    modeCards.forEach((el, i) => {
+      const on = el.classList.contains('on');
+      paperize(el, {
+        seed: 2600 + i * 331,
+        rough: on ? 1.4 : 1.1,
+        line: on ? 2.4 : 1.7,
+        shadow: on ? 4 : 2,
+        fibre: true,
+        fill: on ? 'deep' : 'paper',
+        tint: on ? '#7d9a5e' : '',
+        wash: 0.3,
+      });
+    });
+    note.textContent = creative
+      ? 'No budget, nothing locked, and the week never ends. Roads, jobs and shops still work the way they do — the city can still be a bad one, it just cannot bankrupt you. Creative runs are not scored.'
+      : 'Seven days, one grant each morning, and a score at the end.';
+  };
+  drawModes();
+  modeCards.forEach((el) => {
+    el.addEventListener('click', () => {
+      creative = el.dataset.mode === 'creative';
+      modeCards.forEach((o) => o.classList.toggle('on', o === el));
+      drawModes();
+    });
+  });
+
   const seedInput = modal.querySelector('#seedInput') as HTMLInputElement;
   modal.querySelector('#randomBtn')?.addEventListener('click', () => {
     seedInput.value = String(Math.floor(Math.random() * 1_000_000));
@@ -151,7 +192,7 @@ export function showStart(
   const go = () => {
     const seed = Number(seedInput.value.replace(/\D/g, '')) || Math.floor(Math.random() * 1_000_000);
     closeModal();
-    onStart(seed, pace);
+    onStart(seed, pace, creative);
   };
   modal.querySelector('#startBtn')?.addEventListener('click', go);
   seedInput.addEventListener('keydown', (e) => {
@@ -161,15 +202,19 @@ export function showStart(
 
 /** Morning card: the grant, anything newly unlocked, and today's event. */
 export function showMorning(game: Game, onContinue: () => void): void {
-  const unlocked = BUILD_ORDER.filter((k) => BUILDINGS[k].unlockDay === game.day);
+  const unlocked = game.creative ? [] : BUILD_ORDER.filter((k) => BUILDINGS[k].unlockDay === game.day);
   const modal = open(`
-    <div class="kicker">Day ${game.day} of ${CONFIG.days} · Morning</div>
+    <div class="kicker">${game.creative ? `Day ${game.day}` : `Day ${game.day} of ${CONFIG.days}`} · Morning</div>
     <h2>${game.eventTitle ?? dayHeadline(game)}</h2>
     <p class="lede">${game.eventLine ?? ''}</p>
-    <div class="ledger">
+    ${
+      game.creative
+        ? ''
+        : `<div class="ledger">
       <div class="row"><span>Morning grant</span><span class="pos">${moneyText(game.lastGrant)}</span></div>
       <div class="row total"><span>In the treasury</span><span>${moneyText(game.money)}</span></div>
-    </div>
+    </div>`
+    }
     ${
       unlocked.length > 0
         ? `<h3>Unlocked today</h3><div class="ledger">${unlocked
@@ -190,7 +235,7 @@ export function showMorning(game: Game, onContinue: () => void): void {
 
 function dayHeadline(game: Game): string {
   if (game.day === 1) return 'A field and a plan';
-  if (game.day === CONFIG.days) return 'The last day';
+  if (game.day === CONFIG.days && !game.creative) return 'The last day';
   if (game.happiness < 40) return 'The mood is turning';
   if (game.traffic > 60) return 'The roads are full';
   return `Day ${game.day} begins`;
@@ -228,7 +273,7 @@ export function showReport(game: Game, onContinue: () => void): void {
 
     ${r.notes.length > 0 ? `<h3>Why</h3><ul class="notes">${r.notes.map((n) => `<li>${n}</li>`).join('')}</ul>` : ''}
 
-    <div class="btn-row"><button class="btn primary" id="nextBtn">${r.day >= CONFIG.days ? 'See the final city' : `On to day ${r.day + 1}`}</button></div>
+    <div class="btn-row"><button class="btn primary" id="nextBtn">${r.day >= CONFIG.days && !game.creative ? 'See the final city' : `On to day ${r.day + 1}`}</button></div>
   `);
   modal.querySelector('#nextBtn')?.addEventListener('click', () => {
     closeModal();
@@ -250,7 +295,9 @@ export function showEnd(
 ): void {
   const rating = rateCity(game);
   const score = game.score;
-  const isBest = saveBest({ score, rating: rating.title, seed: game.seed, day: game.day });
+  const isBest = game.creative
+    ? false
+    : saveBest({ score, rating: rating.title, seed: game.seed, day: game.day });
   const best = loadBest();
   const counts = buildingCounts(game);
 

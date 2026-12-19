@@ -21,6 +21,17 @@ Then open the address Vite prints. `npm test` runs the unit tests, `npm run buil
 bundle you can host anywhere — every push to `main` builds it and publishes it to the link above,
 and the tests have to pass first.
 
+## Two ways to play
+
+**The week** is the game: seven days, a grant each morning, a score at the end.
+
+**Creative** takes the budget away. Nothing costs anything, nothing is locked behind a day, and
+the week never ends — day eight just follows day seven. Everything else holds: people still need
+a road to their door, a job they can reach and a shop nearby, and traffic still jams, so a
+creative city can still be a bad one. It just cannot bankrupt you. Creative runs are not scored.
+
+Pick the mode on the title screen, next to the pace.
+
 ## How to play
 
 A day is about three minutes (90 seconds in Quick mode) and runs in four beats:

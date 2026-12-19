@@ -115,7 +115,7 @@ export class Hud {
 
   /** Clicking the active card clears it; pressing its hotkey just keeps it. */
   setTool(tool: Tool, toggle = false): void {
-    if (tool && tool !== 'erase' && BUILDINGS[tool].unlockDay > this.currentDay) return;
+    if (tool && tool !== 'erase' && !this.creative && BUILDINGS[tool].unlockDay > this.currentDay) return;
     this.tool = toggle && this.tool === tool ? null : tool;
     for (const [kind, card] of this.cards) {
       card.classList.toggle('active', kind === this.tool);
@@ -124,6 +124,7 @@ export class Hud {
   }
 
   private currentDay = 1;
+  private creative = false;
 
   toolByHotkey(key: string): Tool | undefined {
     if (key.toLowerCase() === 'x') return 'erase';
@@ -135,18 +136,27 @@ export class Hud {
 
   update(game: Game): void {
     this.currentDay = game.day;
+    this.creative = game.creative;
 
     $('cityName').textContent = game.name;
     $('seedChip').textContent = `seed ${game.seed} · ${game.pace}`;
 
     const money = Math.round(game.money);
-    this.shown.money = approach(this.shown.money, money, 0.16, 1);
-    $('statMoney').textContent = moneyText(Math.round(this.shown.money));
     const upkeepToday = this.estimateUpkeep(game);
-    $('statMoneySub').textContent = `upkeep ${moneyText(upkeepToday)}/day`;
-    if (money !== this.lastMoney) {
-      this.flash('money');
-      this.lastMoney = money;
+    if (game.creative) {
+      $('statMoney').textContent = '∞';
+      // The bill is still worth knowing, even when nobody is paying it. No
+      // "· free" note here: the box ellipsises anything longer, and the ∞
+      // above it has already said so.
+      $('statMoneySub').textContent = `upkeep ${moneyText(upkeepToday)}/day`;
+    } else {
+      this.shown.money = approach(this.shown.money, money, 0.16, 1);
+      $('statMoney').textContent = moneyText(Math.round(this.shown.money));
+      $('statMoneySub').textContent = `upkeep ${moneyText(upkeepToday)}/day`;
+      if (money !== this.lastMoney) {
+        this.flash('money');
+        this.lastMoney = money;
+      }
     }
 
     this.shown.happy = approach(this.shown.happy, game.happiness, 0.05, 0.2);
@@ -169,7 +179,7 @@ export class Hud {
 
     $('clockTime').textContent = clockText(game.hour);
 
-    $('dayLabel').textContent = `Day ${game.day} of ${CONFIG.days}`;
+    $('dayLabel').textContent = game.creative ? `Day ${game.day}` : `Day ${game.day} of ${CONFIG.days}`;
     const pill = $('phasePill');
     pill.textContent = game.paused && game.phase === 'build' ? 'Paused' : phaseLabel(game);
     pill.dataset.phase = game.phase;
@@ -177,14 +187,13 @@ export class Hud {
     ($('dayProgress') as HTMLElement).style.width = `${progress * 100}%`;
     const left = Math.ceil(game.secondsLeft);
     $('timer').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-    $('pauseBtn').textContent = game.paused ? '▶' : '❚❚';
 
     for (const [kind, card] of this.cards) {
       if (kind === 'erase') continue;
       const def = BUILDINGS[kind as BuildingKind];
-      const locked = def.unlockDay > game.day;
+      const locked = !game.creative && def.unlockDay > game.day;
       card.classList.toggle('locked', locked);
-      card.classList.toggle('unaffordable', !locked && def.cost > game.money);
+      card.classList.toggle('unaffordable', !game.creative && !locked && def.cost > game.money);
       const lock = card.querySelector('.card-lock');
       if (lock) lock.textContent = locked ? `D${def.unlockDay}` : '';
     }

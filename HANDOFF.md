@@ -10,6 +10,14 @@ publishes `dist/` to GitHub Pages on every push to `main`; a failing test blocks
 `vite.config.ts` sets `base: './'`, which is what makes the bundle work from a repo subpath — do
 not change it to an absolute base.
 
+**Creative mode:** `new Game({ seed, pace, creative: true })`. One flag on `Game`, read in five
+places in `sim/game.ts` — `canPlace` (no unlock gate, no money gate), `place` / `remove` (no
+charge, no refund), `applyGrant` (none), `resolveDay` (the ledger is still computed and reported,
+it just is not applied, and the end rules are skipped) and `advance` (day 7 is not the last). The
+sim is otherwise identical: movement, happiness, traffic and events are untouched, so a creative
+city fails in all the ordinary ways. It is carried in the save as an optional field, so saves
+written before it existed still load as normal runs. Covered by `tests/creative.test.ts`.
+
 ## What this is
 
 A browser city-builder: seven in-game days to grow a small **fictional** city on a 24×24 grid,
